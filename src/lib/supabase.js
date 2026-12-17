@@ -1,8 +1,10 @@
 import { createClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL
-// Chave publicável (sb_publishable_...). As chaves entram na Etapa 7, no .env.local.
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY
+// Fora do Vite (testes no Node) não há import.meta.env: fica sem banco, com os dados de exemplo.
+const env = import.meta.env ?? {}
+const url = env.VITE_SUPABASE_URL
+// Chave publicável (sb_publishable_...), no .env.local — nunca a secreta.
+const key = env.VITE_SUPABASE_PUBLISHABLE_KEY
 
-// Enquanto não há .env.local (fase de mock), a conexão fica nula em vez de quebrar o app.
+// Sem .env.local a conexão fica nula e o app roda com os dados de exemplo.
 export const supabase = url && key ? createClient(url, key) : null

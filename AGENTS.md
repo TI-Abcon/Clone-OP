@@ -19,7 +19,12 @@ Uma pergunta decide: **"isto continuaria verdade se a tela fosse outra?"**
 - **Não → `src/screens/*.jsx`.** Estado de interface, layout, o que se toca.
   A tela **pede a decisão à lib**; não decide.
 - `src/lib/dados.js` — **única porta do banco.** Nenhuma tela chama o Supabase direto.
-  Hoje roda em mock (`USAR_MOCK`); na virada para o banco muda só o miolo dele.
+  Sem `.env.local` roda em mock (`USAR_MOCK = !supabase`, é o que os testes usam); com ele, no banco.
+  No banco, as leituras vêm de um cache (`garantir()`, 20 s) e toda gravação é escrita direto no banco
+  por `inserir`/`alterar`/`apagar`, que **lançam erro** — e toda função exportada é embrulhada em
+  `seguro(...)`, que transforma o erro em `falha(mensagem)` e zera o cache. Função nova exportada
+  sem `seguro` = erro do banco estoura na tela.
+  `alterar` que não acha linha lança 42501: a RLS escondeu a linha (update sem permissão volta vazio, não dá erro).
 - `src/lib/supabase.js` — a conexão.
 
 Três consequências práticas:
@@ -77,7 +82,19 @@ aulas) ficam na pasta de cima e **não** vão para o GitHub.
 - **Tabela nova nasce fechada para o app.** Toda tabela precisa de `grant` escrito
   na migration, só para `authenticated` (e `service_role`). Erro "permission denied
   for table (42501)" é GRANT faltando, não RLS. Nunca `grant all`, nunca `to anon`
-  sem querer leitura pública. O `tests/check-grants.mjs` confere (entra na Etapa 7).
+  sem querer leitura pública. O `tests/check-grants.mjs` confere.
+- **Preço e valor de obra são lidos pelas visões `v_*`** (`v_obras`, `v_planilha_itens`…), que rodam
+  como dono e apagam o R$ para quem não pode ver valores. O verificador do Supabase acusa
+  "Security Definer View" nelas: **é de propósito**, não "conserte" trocando para invoker (o Assistente
+  técnico deixaria de ver a planilha). Cada visão já confere `pode_ver_obra` por dentro.
+  Os avisos "Signed-In Users Can Execute" das funções de regra (`pode_ver_obra`, `eh`…) também são de
+  propósito: a RLS precisa delas.
+- **Migration nova:** aplicar no editor SQL do painel do Supabase, depois **regenerar
+  `tests/_schema-snapshot.json`** (consulta em `information_schema.columns` agrupada por tabela) —
+  sem isso o `mock-e-banco` e o `check-schema` conferem contra um banco que não existe mais.
+  `supabase/testes-rls.sql` reroda os testes de quem vê o quê (sempre desfaz no fim).
+- **Dados de exemplo:** `node scripts/gerar-seed.mjs` gera `supabase/seed.sql` a partir do mock; as contas
+  de teste e a senha delas ficam em `supabase/.seed-usuarios.sql` e `supabase/.demo-senha`, fora do Git.
 - **Item contratual da planilha nunca é apagado nem tem a quantidade original alterada**; tudo muda
   por aditivo assinado. Quantidade ajustada é calculada.
 - **Data do banco é lida como texto** (`formato.data`, `diasEntre`). `new Date('2026-10-26')` vira UTC e

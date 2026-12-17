@@ -5,3 +5,7 @@ dist
 .vercel
 .DS_Store
 *.log
+
+# Contas de teste do Supabase (senha)
+supabase/.demo-senha
+supabase/.seed-usuarios.sql
