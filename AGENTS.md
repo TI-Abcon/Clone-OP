@@ -66,8 +66,9 @@ sintoma; conta errada só aparece no fim do mês.
 
 ## Deploy
 
-Ainda não ligado (Etapas 6 e 9). O padrão: a pessoa diz "sobe pro GitHub", o agente sobe com git
-(`git add`, `git commit`, `git push`) e a Vercel publica sozinha. A pessoa não digita comando.
+GitHub: `TI-Abcon/Clone-OP` (privado), ramo `main`. Vercel ainda não ligada (Etapa 9). O padrão: a
+pessoa diz "sobe pro GitHub", o agente roda `npm run check` e sobe com git (`git add`, `git commit`,
+`git push`); depois da Etapa 9 a Vercel publica sozinha. A pessoa não digita comando. Nunca `push --force`.
 O repositório é a pasta `app/`; os arquivos grandes de referência (bases PMSP em .zip, planilha CCSM,
 aulas) ficam na pasta de cima e **não** vão para o GitHub.
 
