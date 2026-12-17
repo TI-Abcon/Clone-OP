@@ -77,6 +77,15 @@ async function garantir() {
 const esquecer = () => { carregadoEm = 0; if (!USAR_MOCK) T = vazio() }
 
 /** O banco recusa sem erro quando a RLS corta a linha: o update volta vazio. */
+// Operação de dinheiro que precisa ser tudo ou nada roda numa função do banco (uma transação).
+// O cache é descartado: as linhas novas foram criadas lá, não aqui.
+async function noBanco(funcao, args) {
+  const { data, error } = await supabase.rpc(funcao, args)
+  if (error) throw error
+  esquecer()
+  return data
+}
+
 async function inserir(tabela, linha) {
   if (!USAR_MOCK) {
     const { error } = await supabase.from(tabela).insert(linha)
@@ -1174,6 +1183,7 @@ export const aprovarMedicaoContrato = seguro(async function aprovarMedicaoContra
   const m = porId(T.medicoes_contrato, medicaoContratoId)
   if (!m || !pode(ctx, 'aprovarMedicaoContrato') || !podeVer(ctx, m.obra_id)) return falha(SEM_ACESSO)
   if (m.situacao !== 'Em elaboração') return falha('Esta medição já foi aprovada.')
+  if (!USAR_MOCK) { await noBanco('aprovar_medicao_contrato', { p_medicao: m.id }); return ok({ ...m, situacao: 'Aprovada' }) }
   const c = porId(T.contratos, m.contrato_id)
   await alterar('medicoes_contrato', m, { situacao: 'Aprovada' })
   // Igual à conta a receber: valor_total é o bruto, a caução fica em retenções e a parcela é o líquido.
@@ -1640,6 +1650,7 @@ export const gerarContaReceber = seguro(async function gerarContaReceber(ctx, me
   const bruto = r2(valorBoletim(T.medicao_itens, m.id))
   let ret
   try { ret = calcularRetencoes(bruto, percentuais) } catch (e) { return falha(e.message) }
+  if (!USAR_MOCK) return ok({ id: await noBanco('faturar_medicao', { p_medicao: m.id, p_retencoes: ret }) })
   const d = { id: novoId(), empresa_id: obra.empresa_id, obra_id: obra.id, natureza: 'A receber', tipo: 'Medição', numero: String(m.numero), fornecedor_id: null, orgao_id: obra.orgao_id, ordem_compra_id: null, contrato_id: null, nota_fiscal_id: null, medicao_id: m.id, descricao: `Medição nº ${m.numero} — ${obra.nome_curto}`, valor_total: bruto, retencoes: ret, plano_conta_id: contaDoPlano('1.1'), situacao: 'A receber', created_at: agora() }
   await inserir('documentos_financeiros', d)
   await inserir('parcelas', novaParcela(d.id, 1, somarDias(hoje(), 30), liquido(bruto, ret)))

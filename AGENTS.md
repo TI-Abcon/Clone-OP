@@ -89,6 +89,12 @@ aulas) ficam na pasta de cima e **não** vão para o GitHub.
   técnico deixaria de ver a planilha). Cada visão já confere `pode_ver_obra` por dentro.
   Os avisos "Signed-In Users Can Execute" das funções de regra (`pode_ver_obra`, `eh`…) também são de
   propósito: a RLS precisa delas.
+- **O que gera dinheiro ou fecha aprovação é garantido pelo banco, não só por `dados.js`** (a API é
+  pública: quem tem login chama o banco direto). Faturar boletim e aprovar medição de empreiteiro são
+  funções do banco (`faturar_medicao`, `aprovar_medicao_contrato`: tudo ou nada, valor somado lá); a
+  ordem/contrato/solicitação muda de situação por gatilho quando a última aprovação obrigatória sai;
+  `criador_id` da aprovação é preenchido pelo banco. Fluxo novo de dinheiro em vários passos → função
+  do banco, não sequência de `inserir`. `supabase/testes-regras-dinheiro.sql` testa essas travas.
 - **Migration nova:** aplicar no editor SQL do painel do Supabase, depois **regenerar
   `tests/_schema-snapshot.json`** (consulta em `information_schema.columns` agrupada por tabela) —
   sem isso o `mock-e-banco` e o `check-schema` conferem contra um banco que não existe mais.
