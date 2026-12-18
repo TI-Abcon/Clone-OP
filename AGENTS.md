@@ -75,6 +75,11 @@ GitHub: `TI-Abcon/Clone-OP`, ramo `main`. No ar em https://clone-op.vercel.app (
 projeto `clone-op`): todo push no `main` publica sozinho. As variáveis `VITE_SUPABASE_URL` e
 `VITE_SUPABASE_PUBLISHABLE_KEY` ficam no painel da Vercel; o endereço do site também está em Supabase →
 Authentication → URL Configuration (sem ele, o e-mail de confirmação manda para o lugar errado).
+**E-mail do login ainda é o servidor grátis do Supabase** (só entrega ao time do projeto, 2 por hora):
+cadastro de gente nova e "esqueci a senha" não chegam a quem é de fora. O e-mail da ABCON é Zoho
+(`smtppro.zoho.com`, porta 465, caixa `abcon@abcon.eng.br`); a tentativa deu "535 Authentication
+Failed" — falta uma senha de aplicativo do Zoho (accounts.zoho.com → Segurança). SMTP ligado com senha
+errada é pior que desligado: nenhum e-mail sai e o cadastro falha.
 O padrão: a pessoa diz "sobe pro GitHub", o agente roda `npm run check` e sobe com git (`git add`,
 `git commit`, `git push`). A pessoa não digita comando. Nunca `push --force`.
 O repositório é a pasta `app/`; os arquivos grandes de referência (bases PMSP em .zip, planilha CCSM,
