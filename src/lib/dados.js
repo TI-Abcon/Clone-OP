@@ -17,12 +17,13 @@ import * as M from './mockData.js'
 import { supabase, voltouParaTrocarSenha, linkDoEmailFalhou } from './supabase.js'
 import { obrasVisiveis, podeVerValores, perfilPode, veTodasAsObras } from './perfis.js'
 import { semValores, completarPrazo } from './obras.js'
-import { quantidadeAjustada, montarArvore, curvaABC, mesesEntre } from './planilha.js'
+import { quantidadeAjustada, montarArvore, curvaABC, mesesEntre, explodirComposicao, quantidadeOrcada } from './planilha.js'
+import { acharUnidade, siglaBonita, acharServico, custoEPreco, situacaoAoImportar, resumoPorFonte } from './importar-planilha.js'
 import { analisarSolicitacao, jaPedido, ultimoPago, agruparOrdensPorFornecedor, situacaoAposRecebimento, saldoInsumo, OC_RECEBIVEL, SOLICITACAO_CANCELAVEL } from './compras.js'
 import { niveisNecessarios, resultadoDocumento, podeResponder, validarResposta, situacaoDoDocumento, trocarAprovadorCriador } from './aprovacoes.js'
 import { situacaoParcela, casarNota, liquido, avisosCertificado, calcularRetencoes, parcelaMovimentavel, PARCELA_FECHADA } from './financeiro.js'
 import { linhasBoletim, valorBoletim } from './medicoes.js'
-import { hojeISO, diasEntre, somarDias } from './formato.js'
+import { hojeISO, diasEntre, somarDias, brl } from './formato.js'
 import { TIPOS_EMPRESA, TIPOS_ORGAO, TIPOS_FORNECEDOR, TIPOS_INSUMO, TIPOS_PLANO, soDigitos, texto } from './cadastros.js'
 
 /** Sem as chaves do Supabase (.env.local) o app roda com os dados de exemplo. */
@@ -718,11 +719,111 @@ export const vincularComposicao = seguro(async function vincularComposicao(ctx, 
     return ok(true)
   }
   await alterar('planilha_itens', item, { base_servico_id: s.id, situacao_composicao: 'Encontrada na base' })
-  for (const c of T.base_composicao_itens.filter((x) => x.servico_id === s.id && x.insumo_id)) {
-    const preco = T.base_insumo_precos.find((p) => p.base_id === s.base_id && p.insumo_id === c.insumo_id)?.preco ?? null
-    await inserir('planilha_item_insumos', { id: novoId(), obra_id: item.obra_id, planilha_item_id: itemId, insumo_id: c.insumo_id, coeficiente: c.coeficiente, quantidade_orcada: r2(c.coeficiente * ajust), preco_unitario_orcado: preco })
-  }
+  await inserirVarios('planilha_item_insumos', composicaoCongelada(s, item.obra_id, itemId, ajust))
   return ok(true)
+})
+
+/** A composição do serviço "congelada" no item da obra: é dela que sai o saldo das compras. */
+function composicaoCongelada(servico, obraId, itemId, quantidade) {
+  return [...explodirComposicao(servico.id, T.base_composicao_itens)].map(([insumoId, coeficiente]) => ({
+    id: novoId(), obra_id: obraId, planilha_item_id: itemId, insumo_id: insumoId, coeficiente,
+    quantidade_orcada: quantidadeOrcada(coeficiente, quantidade),
+    preco_unitario_orcado: T.base_insumo_precos.find((p) => p.base_id === servico.base_id && p.insumo_id === insumoId)?.preco ?? null,
+  }))
+}
+
+// ── Importar a planilha do Excel ──
+// `interpretado` vem de lib/importar-planilha.js (interpretarPlanilha). A prévia e a importação
+// montam as mesmas linhas: o que a pessoa vê na prévia é o que entra.
+
+function montarImportacao(obraId, interpretado, { bdi, precosComBdi }) {
+  const obra = porId(T.obras, obraId)
+  const unidades = [...T.unidades]
+  const novas = []
+  const unidadeDe = (sigla) => {
+    let u = acharUnidade(sigla, unidades)
+    if (!u) { u = { id: novoId(), sigla: siglaBonita(sigla), descricao: siglaBonita(sigla) }; unidades.push(u); novas.push(u) }
+    return u.id
+  }
+  const ids = interpretado.linhas.map(() => novoId())
+  const itens = [], insumos = []
+  let total = 0
+  interpretado.linhas.forEach((l, k) => {
+    const comum = { id: ids[k], obra_id: obraId, pai_id: l.pai === null ? null : ids[l.pai], tipo: l.tipo, numero: l.numero, ordem: k + 1, codigo: l.codigo, descricao: l.descricao, origem: 'Contrato', aditivo_id: null, classe_abc: null }
+    if (l.tipo !== 'Item') {
+      itens.push({ ...comum, fonte: null, unidade_id: null, quantidade_contratual: null, custo_unitario: null, preco_unitario: null, bdi: null, base_servico_id: null, situacao_composicao: 'Própria' })
+      return
+    }
+    const s = acharServico(l, T.base_servicos, T.bases_referencia, obra?.regime_desoneracao)
+    const valores = custoEPreco(l.unitario, bdi, precosComBdi)
+    total += r2(l.quantidade * Number(valores.preco_unitario ?? 0))
+    itens.push({ ...comum, fonte: l.fonte, unidade_id: unidadeDe(l.unidade), quantidade_contratual: l.quantidade, ...valores, bdi: Number(bdi), base_servico_id: s?.id ?? null, situacao_composicao: situacaoAoImportar(l, s) })
+    if (s) insumos.push(...composicaoCongelada(s, obraId, ids[k], l.quantidade))
+  })
+  const so = itens.filter((i) => i.tipo === 'Item')
+  const conta = (sit) => so.filter((i) => i.situacao_composicao === sit).length
+  const avisos = [...interpretado.avisos]
+  const contratado = Number(obra?.valor_contratado || 0)
+  if (contratado && Math.abs(contratado - total) > 1) avisos.push(`O total da planilha (${brl(total)}) é diferente do valor contratado da obra (${brl(contratado)}). Confira se o BDI e a opção "preços com BDI" estão certos.`)
+  return {
+    itens, insumos, novas, siglas: new Map(unidades.map((u) => [u.id, u.sigla])),
+    resumo: { etapas: itens.length - so.length, itens: so.length, encontrados: conta('Encontrada na base'), proprios: conta('Própria'), naoEncontrados: conta('Não encontrada'),
+      porFonte: resumoPorFonte(so), unidadesNovas: novas.map((u) => u.sigla), total: r2(total), avisos },
+  }
+}
+
+const UNIDADE_SO_DIRETORIA = (siglas) => `Unidades que ainda não existem no cadastro: ${siglas.join(', ')}. Só a Diretoria cria unidade: peça para ela importar, ou cadastre essas unidades antes.`
+
+function conferirImportacao(ctx, obraId, interpretado, { bdi }) {
+  const obra = porId(T.obras, obraId)
+  if (!obra || !editaObra(ctx, obraId)) return SEM_ACESSO
+  if (T.planilha_itens.some((i) => i.obra_id === obraId)) return 'Esta obra já tem planilha. Mudanças agora entram por aditivo.'
+  if (!interpretado?.linhas?.length) return 'A planilha não tem itens.'
+  const b = Number(bdi)
+  if (bdi === '' || bdi === null || bdi === undefined || !Number.isFinite(b) || b < 0 || b > 100) return 'Informe o BDI da obra (de 0 a 100%).'
+  return null
+}
+
+export const previaImportacao = seguro(async function previaImportacao(ctx, obraId, interpretado, opcoes) {
+  await garantir()
+  const recusa = conferirImportacao(ctx, obraId, interpretado, opcoes)
+  if (recusa) return falha(recusa)
+  const { itens, resumo, siglas } = montarImportacao(obraId, interpretado, opcoes)
+  const travaUnidade = resumo.unidadesNovas.length > 0 && !pode(ctx, 'cadastrarUnidade')
+  if (travaUnidade) resumo.avisos.push(UNIDADE_SO_DIRETORIA(resumo.unidadesNovas))
+  return ok({ ...resumo, podeImportar: !travaUnidade,
+    amostra: itens.map((i) => ({ id: i.id, tipo: i.tipo, numero: i.numero, codigo: i.codigo, fonte: i.fonte, descricao: i.descricao, unidade: siglas.get(i.unidade_id) ?? null, quantidade: i.quantidade_contratual, preco: i.preco_unitario, situacao: i.situacao_composicao })) })
+})
+
+export const importarPlanilha = seguro(async function importarPlanilha(ctx, obraId, interpretado, opcoes) {
+  await garantir()
+  const recusa = conferirImportacao(ctx, obraId, interpretado, opcoes)
+  if (recusa) return falha(recusa)
+  const { itens, insumos, novas, resumo } = montarImportacao(obraId, interpretado, opcoes)
+  if (novas.length && !pode(ctx, 'cadastrarUnidade')) return falha(UNIDADE_SO_DIRETORIA(resumo.unidadesNovas))
+  // Obra cadastrada sem valor ou sem BDI: a planilha completa o que faltou (nunca sobrescreve).
+  // No banco, isso vai dentro da mesma função (tudo ou nada).
+  if (USAR_MOCK) {
+    await inserirVarios('unidades', novas)
+    await inserirVarios('planilha_itens', itens)
+    await inserirVarios('planilha_item_insumos', insumos)
+    const obra = porId(T.obras, obraId)
+    const faltou = {}
+    if (!Number(obra.valor_contratado)) faltou.valor_contratado = resumo.total
+    if (obra.bdi_obra === null || obra.bdi_obra === undefined || obra.bdi_obra === '') faltou.bdi_obra = Number(opcoes.bdi)
+    if (Object.keys(faltou).length) await alterar('obras', obra, faltou)
+  } else {
+    // Tudo ou nada, no banco (supabase/migrations/…-importar-planilha.sql).
+    const soCampos = (linhas, campos) => linhas.map((l) => Object.fromEntries(campos.map((c) => [c, l[c]])))
+    await noBanco('importar_planilha', {
+      p_obra: obraId,
+      p_bdi: Number(opcoes.bdi),
+      p_itens: soCampos(itens, ['id', 'pai_id', 'tipo', 'numero', 'ordem', 'codigo', 'fonte', 'descricao', 'unidade_id', 'quantidade_contratual', 'custo_unitario', 'preco_unitario', 'bdi', 'base_servico_id', 'situacao_composicao']),
+      p_insumos: soCampos(insumos, ['id', 'planilha_item_id', 'insumo_id', 'coeficiente', 'quantidade_orcada', 'preco_unitario_orcado']),
+      p_unidades: novas,
+    })
+  }
+  return ok(resumo)
 })
 
 /** Curva ABC de insumos da obra (valor orçado). */

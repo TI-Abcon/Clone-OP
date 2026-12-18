@@ -41,16 +41,20 @@ export function montarArvore(itens) {
   return saida
 }
 
+// O total de cada linha é arredondado no centavo antes de somar: é assim que a planilha
+// contratual (e o Excel do órgão) fecha. Somar sem arredondar desvia alguns centavos.
+const r2 = (v) => Math.round(v * 100) / 100
+
 /** Total de um item (quantidade × preço) e soma das etapas a partir dos itens. */
 export function totaisPorEtapa(itens) {
   const total = new Map()
   const porId = new Map(itens.map((i) => [i.id, i]))
   for (const i of itens) {
     if (i.tipo !== 'Item') continue
-    const v = Number(i.quantidade_ajustada ?? i.quantidade_contratual ?? 0) * Number(i.preco_unitario || 0)
+    const v = r2(Number(i.quantidade_ajustada ?? i.quantidade_contratual ?? 0) * Number(i.preco_unitario || 0))
     let p = i.pai_id
     while (p) {
-      total.set(p, (total.get(p) ?? 0) + v)
+      total.set(p, r2((total.get(p) ?? 0) + v))
       p = porId.get(p)?.pai_id
     }
   }
@@ -61,11 +65,11 @@ export function totaisPorEtapa(itens) {
 export function resumoPlanilha(itens) {
   const so = itens.filter((i) => i.tipo === 'Item')
   const q = (i) => Number(i.quantidade_ajustada ?? i.quantidade_contratual ?? 0)
-  const custo = so.reduce((s, i) => s + q(i) * Number(i.custo_unitario || 0), 0)
-  const preco = so.reduce((s, i) => s + q(i) * Number(i.preco_unitario || 0), 0)
+  const custo = so.reduce((s, i) => s + r2(q(i) * Number(i.custo_unitario || 0)), 0)
+  const preco = so.reduce((s, i) => s + r2(q(i) * Number(i.preco_unitario || 0)), 0)
   const comComposicao = so.filter((i) => i.situacao_composicao !== 'Não encontrada')
-    .reduce((s, i) => s + q(i) * Number(i.preco_unitario || 0), 0)
-  return { custo, preco, itens: so.length, pctComComposicao: preco ? (comComposicao / preco) * 100 : 0 }
+    .reduce((s, i) => s + r2(q(i) * Number(i.preco_unitario || 0)), 0)
+  return { custo: r2(custo), preco: r2(preco), itens: so.length, pctComComposicao: preco ? (comComposicao / preco) * 100 : 0 }
 }
 
 /**
@@ -136,3 +140,25 @@ export function rotuloMes(mes) {
   const [a, m] = mes.split('-').map(Number)
   return `${NOMES_MES[m - 1]}/${String(a).slice(2)}`
 }
+
+/**
+ * Insumos de um serviço da base, abrindo as composições auxiliares (coeficiente × coeficiente).
+ * Insumo que aparece em mais de um ramo é somado. Uma auxiliar que voltasse para si mesma
+ * é cortada (a base não deveria ter isso, mas um ciclo travaria a tela).
+ */
+export function explodirComposicao(servicoId, composicaoItens, fator = 1, caminho = new Set()) {
+  if (caminho.has(servicoId)) return new Map()
+  const dentro = new Set(caminho).add(servicoId)
+  const soma = new Map()
+  for (const c of composicaoItens.filter((x) => x.servico_id === servicoId)) {
+    const coef = Number(c.coeficiente) * fator
+    if (c.insumo_id) soma.set(c.insumo_id, (soma.get(c.insumo_id) ?? 0) + coef)
+    else if (c.servico_auxiliar_id) {
+      for (const [ins, v] of explodirComposicao(c.servico_auxiliar_id, composicaoItens, coef, dentro)) soma.set(ins, (soma.get(ins) ?? 0) + v)
+    }
+  }
+  return soma
+}
+
+/** Quantidade orçada de um insumo: guarda 6 casas, como a coluna do banco (numeric 18,6). */
+export const quantidadeOrcada = (coeficiente, quantidade) => Math.round(Number(coeficiente) * Number(quantidade) * 1e6) / 1e6

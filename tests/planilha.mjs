@@ -51,5 +51,10 @@ const pond = referencialPonderado([
 conferir('referencial ponderado pelo valor da etapa', pond.map((p) => [p.pct, p.acumulado]), [[62.5, 62.5], [37.5, 100]])
 conferir('rótulo do mês', rotuloMes('2026-08-01'), 'ago/26')
 
+// Total da planilha soma as linhas já arredondadas no centavo (como o Excel do órgão)
+const centavos = [{ id: 'e', tipo: 'Etapa' }, ...['a', 'b'].map((id) => ({ id, pai_id: 'e', tipo: 'Item', quantidade_contratual: 3, preco_unitario: 0.335, custo_unitario: 0.335 }))]
+conferir('preço total soma linhas arredondadas', resumoPlanilha(centavos).preco, 2.02)
+conferir('etapa soma linhas arredondadas', totaisPorEtapa(centavos).get('e'), 2.02)
+
 console.log(`${ok}/${tot} — planilha`)
 if (ok !== tot) process.exit(1)

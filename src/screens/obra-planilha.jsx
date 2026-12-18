@@ -1,9 +1,11 @@
 // Obra › Planilha (E1): a planilha contratual, centro do sistema.
 // Árvore de etapas e itens, visão Contratual × Ajustada (por aditivo), Curva ABC
 // e a gaveta do serviço (composição, critério de medição, compra do item).
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSessao } from '../lib/SessaoContext'
-import { listarPlanilha, obterServicoDoItem, buscarServicos, vincularComposicao, listarInsumosOrcadosDaObra } from '../lib/dados'
+import { listarPlanilha, obterServicoDoItem, buscarServicos, vincularComposicao, listarInsumosOrcadosDaObra, previaImportacao, importarPlanilha } from '../lib/dados'
+import { abrirXlsx } from '../lib/xlsx'
+import { acharCabecalho, ordenarAbas, interpretarPlanilha, podeImportarPlanilha } from '../lib/importar-planilha'
 import { podeVerValores , perfilPode} from '../lib/perfis'
 import { resumoPlanilha, totaisPorEtapa, curvaABC } from '../lib/planilha'
 import { brl, brlUnit, qtd, pct } from '../lib/formato'
@@ -19,7 +21,9 @@ export default function AbaPlanilha({ obra, goto }) {
   const [aberto, setAberto] = useState(null)
   const [busca, setBusca] = useState('')
   const dados = useDados(() => listarPlanilha(ctx, obra.id), [obra.id])
-  const podeImportar = perfilPode(profile.role, 'editarObra')
+  const [msg, setMsg] = useState(null)
+  const podeEditar = perfilPode(profile.role, 'editarObra')
+  const podeImportar = dados.data ? podeImportarPlanilha(profile.role, dados.data) : false
   const verValores = podeVerValores(profile.role)
 
   return (
@@ -35,6 +39,7 @@ export default function AbaPlanilha({ obra, goto }) {
         </div>
       </div>
 
+      <Mensagem msg={msg} onFechar={() => setMsg(null)} />
       <p className="t-caption so-mobile">A planilha é melhor no computador.</p>
 
       <Conteudo dados={dados} linhas={6} vazio={
@@ -48,22 +53,126 @@ export default function AbaPlanilha({ obra, goto }) {
       {!verValores && <p className="t-caption">As colunas de valores não aparecem para o seu perfil.</p>}
 
       <GavetaServico itemId={aberto} onFechar={() => setAberto(null)} obra={obra} goto={goto}
-        onMudou={dados.recarregar} podeEditar={podeImportar} verValores={verValores} />
+        onMudou={dados.recarregar} podeEditar={podeEditar} verValores={verValores} />
 
-      <Gaveta aberta={importar} titulo="Importar planilha" onFechar={() => setImportar(false)}
-        rodape={<><Botao className="btn btn-secondary" onClick={() => setImportar(false)}>Cancelar</Botao><Botao className="btn btn-primary" disabled>Ver prévia</Botao></>}>
-        <div className="stack-3">
-          <p>Escolha o arquivo Excel da planilha contratual de <strong>{obra?.nome_curto}</strong>, no padrão PMSP/SEA.</p>
-          <Campo id="arquivo-planilha" rotulo="Arquivo (.xlsx)">
-            <input id="arquivo-planilha" type="file" accept=".xlsx,.xls" className="ipt" style={{ paddingTop: 10 }} disabled />
-          </Campo>
-          <div className="aviso info">
-            <Icon nome="relogio" />
-            <div>Nos dados de exemplo a planilha já vem carregada. A leitura do Excel de verdade é uma decisão aberta: ler .xlsx pede uma peça a mais além do Supabase (veja a lista de decisões no fim da Etapa 4).</div>
-          </div>
-        </div>
-      </Gaveta>
+      {importar && <ImportarPlanilha obra={obra} onFechar={() => setImportar(false)}
+        onImportou={(r) => { setImportar(false); dados.recarregar(); setMsg({ tom: 'success', texto: `Planilha importada: ${r.etapas} etapas e ${r.itens} itens${r.naoEncontrados ? `. ${r.naoEncontrados} itens ficaram "Não encontrada": abra o item para ligar à base ou marcar como Própria` : ''}.` }) }} />}
     </div>
+  )
+}
+
+/** Gaveta de importação: arquivo → aba → prévia (o que vai entrar) → importar. */
+function ImportarPlanilha({ obra, onFechar, onImportou }) {
+  const { ctx } = useSessao()
+  const [arquivo, setArquivo] = useState(null) // { nome, xlsx, abas }
+  const [aba, setAba] = useState('')
+  const [interpretado, setInterpretado] = useState(null)
+  const [bdi, setBdi] = useState(obra.bdi_obra ?? '')
+  const [comBdi, setComBdi] = useState(false)
+  const [previa, setPrevia] = useState(null)
+  const [erro, setErro] = useState(null)
+  const [lendo, setLendo] = useState(false)
+
+  async function escolherArquivo(file) {
+    setErro(null); setArquivo(null); setInterpretado(null); setPrevia(null)
+    if (!file) return
+    setLendo(true)
+    try {
+      const xlsx = await abrirXlsx(await file.arrayBuffer())
+      const candidatas = []
+      for (const nome of xlsx.abas) candidatas.push({ nome, cabecalho: acharCabecalho(await xlsx.linhas(nome, 60)) })
+      const abas = ordenarAbas(candidatas).map((c) => c.nome)
+      if (!abas.length) throw new Error('Nenhuma aba deste arquivo tem o cabeçalho de planilha (descrição, unidade e quantidade).')
+      setArquivo({ nome: file.name, xlsx, abas })
+      await lerAba(xlsx, abas[0])
+    } catch (e) {
+      setErro(e.message || 'Não consegui ler este arquivo. Ele é um Excel .xlsx?')
+    } finally {
+      setLendo(false)
+    }
+  }
+  async function lerAba(xlsx, nome) {
+    setAba(nome); setPrevia(null)
+    const r = interpretarPlanilha(await xlsx.linhas(nome))
+    if (r.erro) { setInterpretado(null); return setErro(r.erro) }
+    setErro(null); setInterpretado(r); setComBdi(r.precosComBdi)
+  }
+  useEffect(() => {
+    if (!interpretado) return
+    let vivo = true
+    previaImportacao(ctx, obra.id, interpretado, { bdi, precosComBdi: comBdi }).then(({ data, erro }) => {
+      if (!vivo) return
+      setPrevia(data); setErro(erro)
+    })
+    return () => { vivo = false }
+  }, [interpretado, bdi, comBdi])
+
+  async function importar() {
+    const { data, erro } = await importarPlanilha(ctx, obra.id, interpretado, { bdi, precosComBdi: comBdi })
+    if (erro) return setErro(erro)
+    onImportou(data)
+  }
+
+  const MOSTRAR = 40
+  return (
+    <Gaveta aberta titulo="Importar planilha" onFechar={onFechar}
+      rodape={<><Botao className="btn btn-secondary" onClick={onFechar}>Cancelar</Botao>
+        <Botao className="btn btn-primary" disabled={!previa?.podeImportar} onClick={importar} rotuloOcupado="Importando…">{previa ? `Importar ${previa.itens} itens` : 'Importar'}</Botao></>}>
+      <div className="stack-3">
+        <p>Planilha contratual de <strong>{obra.nome_curto}</strong>. Entra uma vez só: depois, mudanças são por aditivo.</p>
+        <Campo id="arquivo-planilha" rotulo="Arquivo Excel (.xlsx)" ajuda={lendo ? 'Lendo o arquivo…' : arquivo ? arquivo.nome : 'Padrão PMSP/SEA: código, fonte, descrição, unidade, quantidade e preço unitário.'}>
+          <input id="arquivo-planilha" type="file" accept=".xlsx" className="ipt" style={{ paddingTop: 10 }} disabled={lendo} onChange={(e) => escolherArquivo(e.target.files?.[0])} />
+        </Campo>
+        {arquivo?.abas.length > 1 && (
+          <Campo id="aba-planilha" rotulo="Aba do Excel">
+            <select id="aba-planilha" className="ipt" value={aba} onChange={(e) => lerAba(arquivo.xlsx, e.target.value)}>
+              {arquivo.abas.map((a) => <option key={a}>{a}</option>)}
+            </select>
+          </Campo>
+        )}
+        {interpretado && <>
+          <div className="duas-colunas">
+            <Campo id="imp-bdi" rotulo="BDI da obra (%)" obrigatorio>
+              <input id="imp-bdi" className="ipt" type="number" min="0" max="100" step="0.01" value={bdi} onChange={(e) => setBdi(e.target.value)} />
+            </Campo>
+            <Campo id="imp-combdi" rotulo="Preços do arquivo">
+              <select id="imp-combdi" className="ipt" value={comBdi ? 'com' : 'sem'} onChange={(e) => setComBdi(e.target.value === 'com')}>
+                <option value="sem">Sem BDI (custo)</option>
+                <option value="com">Já com BDI (preço)</option>
+              </select>
+            </Campo>
+          </div>
+          <p className="t-caption">Cabeçalho achado na linha {interpretado.linhaCabecalho} da aba "{aba}".</p>
+        </>}
+        {erro && <Mensagem msg={{ tom: 'danger', texto: erro }} />}
+        {previa && <>
+          <div className="duas-colunas">
+            <div className="card"><span className="t-caption">Etapas</span><br /><strong className="t-num">{previa.etapas}</strong></div>
+            <div className="card"><span className="t-caption">Itens</span><br /><strong className="t-num">{previa.itens}</strong></div>
+            <div className="card"><span className="t-caption">Ligados à base</span><br /><strong className="t-num">{previa.encontrados}</strong> <span className="t-caption">de {previa.itens}{previa.proprios ? ` · ${previa.proprios} próprios` : ''}</span></div>
+            <div className="card"><span className="t-caption">Total com BDI</span><br /><strong className="t-num">{brl(previa.total)}</strong></div>
+          </div>
+          {previa.unidadesNovas.length > 0 && <p className="t-caption">Unidades novas que serão cadastradas: {previa.unidadesNovas.join(', ')}.</p>}
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead><tr><th>Fonte no arquivo</th><th className="num">Itens</th><th className="num">Na base</th><th className="num">Próprios</th><th className="num">Não encontrados</th></tr></thead>
+              <tbody>{previa.porFonte.map((f) => <tr key={f.fonte}><td>{f.fonte}</td><td className="num">{f.itens}</td><td className="num">{f.encontrados}</td><td className="num">{f.proprios}</td><td className="num">{f.itens - f.encontrados - f.proprios}</td></tr>)}</tbody>
+            </table>
+          </div>
+          {previa.naoEncontrados > 0 && <p className="t-caption">Itens "Não encontrada" entram com quantidade e preço do arquivo; a composição (insumos para comprar) é ligada depois, item a item, ou quando a base da fonte for carregada.</p>}
+          {previa.avisos.map((a) => <div key={a} className="aviso warn"><Icon nome="alerta" /><div>{a}</div></div>)}
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead><tr><th>Item</th><th>Descrição</th><th className="num">Qtd</th><th className="num">Preço</th></tr></thead>
+              <tbody>{previa.amostra.slice(0, MOSTRAR).map((l) => l.tipo === 'Item'
+                ? <tr key={l.id}><td className="t-num">{l.numero}</td><td>{l.descricao}<br /><span className="t-caption">{[l.fonte, l.codigo].filter(Boolean).join(' ')}</span>{l.situacao === 'Não encontrada' && <> <Chip tom="warn">Não encontrada</Chip></>}</td><td className="num" style={{ whiteSpace: 'nowrap' }}>{qtd(l.quantidade)} {l.unidade}</td><td className="num">{l.preco === null ? '—' : brlUnit(l.preco)}</td></tr>
+                : <tr key={l.id}><td className="t-num t-strong">{l.numero}</td><td colSpan={3} className="t-strong">{l.descricao}</td></tr>)}</tbody>
+            </table>
+          </div>
+          {previa.amostra.length > MOSTRAR && <p className="t-caption">… e mais {previa.amostra.length - MOSTRAR} linhas.</p>}
+        </>}
+      </div>
+    </Gaveta>
   )
 }
 
