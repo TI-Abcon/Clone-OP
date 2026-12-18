@@ -14,7 +14,7 @@
 // Quem protege o dado é o banco (RLS), não este arquivo: as checagens aqui
 // existem para dar a mensagem certa na tela.
 import * as M from './mockData.js'
-import { supabase } from './supabase.js'
+import { supabase, voltouParaTrocarSenha, linkDoEmailFalhou } from './supabase.js'
 import { obrasVisiveis, podeVerValores, perfilPode, veTodasAsObras } from './perfis.js'
 import { semValores, completarPrazo } from './obras.js'
 import { quantidadeAjustada, montarArvore, curvaABC, mesesEntre } from './planilha.js'
@@ -217,9 +217,20 @@ export const entrarComoDemo = seguro(async function entrarComoDemo(profileId) {
   return ok(p)
 })
 
+export const SENHA_MINIMA = 8
+const SENHA_CURTA = `A senha precisa ter pelo menos ${SENHA_MINIMA} caracteres.`
+
+// Quem chega pelo link de nova senha já está logado. A marca fica na aba até gravar a senha nova,
+// para que recarregar a página não pule o passo e entre direto no sistema.
+const CHAVE_TROCA = 'abcon-trocar-senha'
+const aba = typeof sessionStorage !== 'undefined' ? sessionStorage : null
+if (voltouParaTrocarSenha) aba?.setItem(CHAVE_TROCA, '1')
+export const precisaTrocarSenha = () => aba?.getItem(CHAVE_TROCA) === '1'
+export const avisoDoLinkDoEmail = () => linkDoEmailFalhou ? 'Este link expirou ou já foi usado. Peça outro em "Esqueci a senha".' : ''
+
 export const criarConta = seguro(async function criarConta({ nome, email, senha }) {
   if (!nome || !email || !senha) return falha('Preencha nome, e-mail e senha.')
-  if (senha.length < 8) return falha('A senha precisa ter pelo menos 8 caracteres.')
+  if (senha.length < SENHA_MINIMA) return falha(SENHA_CURTA)
   if (!USAR_MOCK) {
     esquecer()
     // O gatilho do banco cria o perfil: Pendente, ou Diretoria se for a primeira conta do sistema.
@@ -237,8 +248,37 @@ export const criarConta = seguro(async function criarConta({ nome, email, senha 
   return ok(p)
 })
 
+/** Manda o link de nova senha. O Supabase responde igual exista ou não a conta: ninguém descobre quem tem login. */
+export const pedirNovaSenha = seguro(async function pedirNovaSenha(email) {
+  if (!email?.trim()) return falha('Informe o e-mail.')
+  if (USAR_MOCK) return falha('Sem banco (modo demonstração), nenhum e-mail é enviado.')
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: globalThis.location?.origin })
+  if (error) return falha(/rate|limit|seconds/i.test(error.message)
+    ? 'Muitos pedidos seguidos. Espere alguns minutos e tente de novo.'
+    : 'Não deu para enviar o link agora. Tente de novo em alguns minutos.')
+  return ok(true)
+})
+
+/** Quem chegou pelo link do e-mail já está logado: só falta gravar a senha nova. */
+export const trocarSenha = seguro(async function trocarSenha(senha) {
+  if (!senha || senha.length < SENHA_MINIMA) return falha(SENHA_CURTA)
+  if (USAR_MOCK) return falha('Troca de senha só existe com banco.')
+  const { data, error } = await supabase.auth.updateUser({ password: senha })
+  if (error) {
+    const m = error.message
+    return falha(/different|same/i.test(m) ? 'Use uma senha diferente da anterior.'
+      : /weak|password/i.test(m) ? 'Senha fraca: misture letras e números.'
+      : /session|expired|jwt|token/i.test(m) ? 'O link expirou. Peça outro em "Esqueci a senha".'
+      : 'Não deu para salvar a senha agora. Tente de novo.')
+  }
+  aba?.removeItem(CHAVE_TROCA)
+  esquecer()
+  return ok(await lerMeuPerfil(data.user.id))
+})
+
 export const sair = seguro(async function sair() {
   if (!USAR_MOCK) { await supabase.auth.signOut(); esquecer() }
+  aba?.removeItem(CHAVE_TROCA)
   sessionStorage.removeItem(CHAVE_SESSAO)
   return ok(true)
 })

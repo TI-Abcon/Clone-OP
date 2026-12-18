@@ -1,11 +1,15 @@
 import { useState } from 'react'
-import { entrarComSenha, entrarComoDemo, criarConta, usuariosDemo, USAR_MOCK } from '../lib/dados'
+import { entrarComSenha, entrarComoDemo, criarConta, pedirNovaSenha, trocarSenha, avisoDoLinkDoEmail, usuariosDemo, SENHA_MINIMA, USAR_MOCK } from '../lib/dados'
 import { Campo, Logo } from '../components'
 
-export default function Login({ onEntrou }) {
-  const [modo, setModo] = useState('entrar') // entrar | criar | esqueci
+const TITULO = { entrar: 'Entrar', criar: 'Criar conta', esqueci: 'Esqueci a senha', nova: 'Criar nova senha' }
+const BOTAO = { entrar: 'Entrar', criar: 'Criar conta', esqueci: 'Enviar link', nova: 'Salvar nova senha' }
+
+// modoInicial 'nova': a pessoa voltou pelo link do e-mail de "esqueci a senha".
+export default function Login({ onEntrou, onDesistir, modoInicial = 'entrar' }) {
+  const [modo, setModo] = useState(modoInicial) // entrar | criar | esqueci | nova
   const [form, setForm] = useState({ nome: '', email: '', senha: '' })
-  const [erro, setErro] = useState('')
+  const [erro, setErro] = useState(avisoDoLinkDoEmail)
   const [aviso, setAviso] = useState('')
   const [enviando, setEnviando] = useState(false)
 
@@ -16,12 +20,14 @@ export default function Login({ onEntrou }) {
     setErro(''); setAviso('')
     setEnviando(true)
     if (modo === 'esqueci') {
+      const r = await pedirNovaSenha(form.email)
       setEnviando(false)
+      if (r.erro) return setErro(r.erro)
       setAviso('Se este e-mail tiver conta, você vai receber um link para criar uma nova senha.')
       return
     }
-    const r = modo === 'entrar'
-      ? await entrarComSenha(form.email, form.senha)
+    const r = modo === 'entrar' ? await entrarComSenha(form.email, form.senha)
+      : modo === 'nova' ? await trocarSenha(form.senha)
       : await criarConta(form)
     setEnviando(false)
     if (r.erro) return setErro(r.erro)
@@ -40,7 +46,7 @@ export default function Login({ onEntrou }) {
           <Logo altura={56} />
           <div>
             <h1 style={{ fontSize: 20 }}>
-              {modo === 'entrar' ? 'Entrar' : modo === 'criar' ? 'Criar conta' : 'Esqueci a senha'}
+              {TITULO[modo]}
             </h1>
             <p className="t-caption">Gestão de Obras ABCON</p>
           </div>
@@ -50,13 +56,15 @@ export default function Login({ onEntrou }) {
               <input id="nome" className="ipt" value={form.nome} onChange={set('nome')} autoComplete="name" />
             </Campo>
           )}
-          <Campo id="email" rotulo="E-mail">
-            <input id="email" type="email" className="ipt" value={form.email} onChange={set('email')} autoComplete="email" />
-          </Campo>
+          {modo !== 'nova' && (
+            <Campo id="email" rotulo="E-mail">
+              <input id="email" type="email" className="ipt" value={form.email} onChange={set('email')} autoComplete="email" />
+            </Campo>
+          )}
           {modo !== 'esqueci' && (
-            <Campo id="senha" rotulo="Senha" ajuda={modo === 'criar' ? 'Pelo menos 8 caracteres.' : undefined}>
+            <Campo id="senha" rotulo={modo === 'nova' ? 'Nova senha' : 'Senha'} ajuda={modo === 'entrar' ? undefined : `Pelo menos ${SENHA_MINIMA} caracteres.`}>
               <input id="senha" type="password" className="ipt" value={form.senha} onChange={set('senha')}
-                autoComplete={modo === 'criar' ? 'new-password' : 'current-password'} />
+                autoComplete={modo === 'entrar' ? 'current-password' : 'new-password'} />
             </Campo>
           )}
 
@@ -64,7 +72,7 @@ export default function Login({ onEntrou }) {
           {aviso && <div className="aviso info" role="status">{aviso}</div>}
 
           <button className="btn btn-primary" type="submit" disabled={enviando}>
-            {enviando ? 'Aguarde…' : modo === 'entrar' ? 'Entrar' : modo === 'criar' ? 'Criar conta' : 'Enviar link'}
+            {enviando ? 'Aguarde…' : BOTAO[modo]}
           </button>
 
           <div className="row-between">
@@ -74,7 +82,7 @@ export default function Login({ onEntrou }) {
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModo('esqueci')}>Esqueci a senha</button>
               </>
             ) : (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModo('entrar')}>Voltar para Entrar</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => (modo === 'nova' ? onDesistir() : setModo('entrar'))}>Voltar para Entrar</button>
             )}
           </div>
         </form>

@@ -93,5 +93,13 @@ const avisosCorregos = (await D.listarAvisos(ctxDe('u-mirela', 'emp-corregos')))
 const notasAbconAbertas = M.notas_fiscais.filter((n) => n.empresa_id === 'emp-abcon' && ['Conciliável', 'Com diferença'].includes(n.situacao)).length
 conferir('sino do Córregos não conta nota da ABCON', avisosCorregos.some((a) => a.texto.includes(`${notasAbconAbertas} nota`)), false)
 
+// ── Esqueci a senha: antes a tela dizia "link enviado" sem enviar nada ──
+conferir('pedir senha sem e-mail é recusado', (await D.pedirNovaSenha('  ')).erro, 'Informe o e-mail.')
+conferir('sem banco, não finge que mandou o link', (await D.pedirNovaSenha('ninguem@teste.local')).erro, 'Sem banco (modo demonstração), nenhum e-mail é enviado.')
+conferir('senha nova curta é recusada', (await D.trocarSenha('123')).erro, 'A senha precisa ter pelo menos 8 caracteres.')
+conferir('conta com senha curta é recusada pela mesma regra', (await D.criarConta({ nome: 'X', email: 'x@teste.local', senha: '1234567' })).erro, 'A senha precisa ter pelo menos 8 caracteres.')
+conferir('fora do navegador não há troca de senha pendente', D.precisaTrocarSenha(), false)
+conferir('fora do navegador não há aviso de link vencido', D.avisoDoLinkDoEmail(), '')
+
 console.log(`${ok}/${tot} — camada de dados`)
 if (ok !== tot) process.exit(1)
