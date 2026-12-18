@@ -56,5 +56,15 @@ const citadas = new Set(fontes.flatMap((f) => [...readFileSync(f, 'utf8').matchA
 conferir('nenhuma ação citada fora da lista', [...citadas].filter((a) => !ACOES_DO_SISTEMA.includes(a)), [])
 conferir('as telas e a camada de dados usam a lista', citadas.size > 15, true)
 
+// "+ Novo" só aparece para quem o banco deixa gravar: a lista de cada ação de cadastro
+// é a mesma da política de insert da migration (divergiu, o botão aparece e o banco recusa).
+const sql = readFileSync('supabase/migrations/20261217000002-cadastros-obras.sql', 'utf8')
+const politica = (nome) => [...sql.match(new RegExp(`create policy ${nome} [^;]*array\\[([^\\]]*)\\]`))[1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()
+for (const [acao, nomes] of Object.entries({
+  cadastrarOrgao: ['orgaos_insert'], cadastrarEmpresa: ['empresas_insert'], cadastrarFornecedor: ['fornecedores_insert'],
+  cadastrarUnidade: ['unidades_write'], cadastrarInsumo: ['insumos_insert'], cadastrarFinanceiro: ['plano_insert', 'contas_insert'],
+  cadastrarModeloFVS: ['fvs_modelos_insert', 'fvs_mi_insert'],
+})) for (const n of nomes) conferir(`${acao} = política ${n}`, quem(acao).sort(), politica(n))
+
 console.log(`${ok}/${tot} — perfis`)
 process.exit(ok === tot ? 0 : 1)

@@ -6,6 +6,7 @@ import { listarFVS, salvarFVS, listarModelosFVS, opcoesDeCampo } from '../lib/da
 import { RESULTADOS_FVS, SITUACOES_FVS, resultadoSugeridoFVS } from '../lib/medicoes'
 import { data, hojeISO } from '../lib/formato'
 import { Vazio, Icon, Conteudo, useDados, Mensagem, Campo, Gaveta, Chip, Botao } from '../components'
+import { SelectCadastro } from '../components/novo-cadastro'
 
 const TOM = { Aprovada: 'success', 'Aprovada com ressalva': 'warn', Reprovada: 'danger' }
 const TOM_R = { Conforme: 'success', 'Não conforme': 'danger', 'Não se aplica': 'neutro' }
@@ -64,7 +65,7 @@ function NovaFVS({ obra, onFechar, onSalvo }) {
       <div className="stack-3">
         {erro && <Mensagem msg={{ tom: 'danger', texto: erro }} />}
         <Campo id="fvs-item" rotulo="Item" obrigatorio><select id="fvs-item" className="ipt" value={form.planilha_item_id} onChange={(e) => setForm({ ...form, planilha_item_id: e.target.value })}><option value="">Selecione…</option>{(opcoes.data?.itens ?? []).map((i) => <option key={i.id} value={i.id}>{i.numero} {i.descricao}</option>)}</select></Campo>
-        <Campo id="fvs-modelo" rotulo="Modelo" obrigatorio><select id="fvs-modelo" className="ipt" value={form.modelo_id} onChange={(e) => { setForm({ ...form, modelo_id: e.target.value }); setResp({}) }}><option value="">Selecione…</option>{(modelos.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></Campo>
+        <Campo id="fvs-modelo" rotulo="Modelo" obrigatorio><SelectCadastro tipo="fvs" onCriado={modelos.recarregar} id="fvs-modelo" className="ipt" value={form.modelo_id} onChange={(e) => { setForm({ ...form, modelo_id: e.target.value }); setResp({}) }}><option value="">Selecione…</option>{(modelos.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</SelectCadastro></Campo>
         <Campo id="fvs-local" rotulo="Local"><input id="fvs-local" className="ipt" value={form.local} onChange={(e) => setForm({ ...form, local: e.target.value })} /></Campo>
         {modelo?.itens.map((i) => (
           <fieldset key={i.id} className="card card-tint stack-1" style={{ border: '1px solid var(--border)' }}>

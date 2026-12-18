@@ -7,6 +7,8 @@ import { listarContratos, obterContrato, salvarContrato, salvarMedicaoContrato, 
 import { tomSituacaoCompra } from '../lib/compras'
 import { brl, brlUnit, qtd, data, pct, hojeISO, somarDias } from '../lib/formato'
 import { PageHeader, Vazio, Icon, Conteudo, useDados, Mensagem, Campo, Gaveta, Chip, Tabela, Barra, Botao } from '../components'
+import { SelectCadastro } from '../components/novo-cadastro'
+import { serveParaContrato } from '../lib/cadastros'
 
 export default function Contratos({ obra }) {
   const { ctx, profile } = useSessao()
@@ -127,7 +129,7 @@ function NovoContrato({ obraFixa, onFechar, onSalvo }) {
       <div className="stack-3">
         {erro && <Mensagem msg={{ tom: 'danger', texto: erro }} />}
         {!obraFixa && <Campo id="ct-obra" rotulo="Obra" obrigatorio><select id="ct-obra" className="ipt" value={form.obra_id} onChange={set('obra_id')}><option value="">Selecione…</option>{(obras.data ?? []).filter((o) => o.situacao === 'Em andamento').map((o) => <option key={o.id} value={o.id}>{o.codigo} — {o.nome_curto}</option>)}</select></Campo>}
-        <Campo id="ct-forn" rotulo="Empreiteiro ou prestador" obrigatorio><select id="ct-forn" className="ipt" value={form.fornecedor_id} onChange={set('fornecedor_id')}><option value="">Selecione…</option>{empreiteiros.map((f) => <option key={f.id} value={f.id}>{f.nome_fantasia || f.razao_social}</option>)}</select></Campo>
+        <Campo id="ct-forn" rotulo="Empreiteiro ou prestador" obrigatorio><SelectCadastro tipo="fornecedor" inicial={{ tipo: 'Empreiteiro' }} validar={serveParaContrato} onCriado={forn.recarregar} id="ct-forn" className="ipt" value={form.fornecedor_id} onChange={set('fornecedor_id')}><option value="">Selecione…</option>{empreiteiros.map((f) => <option key={f.id} value={f.id}>{f.nome_fantasia || f.razao_social}</option>)}</SelectCadastro></Campo>
         <Campo id="ct-obj" rotulo="Objeto" obrigatorio><input id="ct-obj" className="ipt" value={form.objeto} onChange={set('objeto')} /></Campo>
         <div className="row-flex">
           <Campo id="ct-ret" rotulo="Retenção (%)"><input id="ct-ret" className="ipt" type="number" min="0" value={form.retencao_percentual} onChange={set('retencao_percentual')} /></Campo>

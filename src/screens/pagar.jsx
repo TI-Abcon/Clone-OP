@@ -7,6 +7,8 @@ import { listarContasPagar, programarParcelas, baixarParcelas, salvarDocumentoPa
 import { totaisContas, tomSituacaoFin, parcelaMovimentavel, PARCELA_FECHADA, TIPOS_DOCUMENTO_FIN } from '../lib/financeiro'
 import { brl, data, hojeISO, somarDias } from '../lib/formato'
 import { PageHeader, Vazio, Conteudo, useDados, Mensagem, Chip, Tabela, useSelecao, Numero, Gaveta, Campo, Icon, Alternador, Confirmar, Botao } from '../components'
+import { SelectCadastro } from '../components/novo-cadastro'
+import { maeDeDespesa, serveParaDespesa } from '../lib/cadastros'
 
 const PERIODOS = [{ id: '7', rotulo: '7 dias' }, { id: '30', rotulo: '30 dias' }, { id: 'tudo', rotulo: 'Tudo' }]
 
@@ -92,7 +94,7 @@ function AcaoLote({ acao, ids, onFechar, onFeito }) {
       rodape={<><Botao className="btn btn-secondary" onClick={onFechar}>Cancelar</Botao><Botao className="btn btn-primary" onClick={ok}>Confirmar</Botao></>}>
       <div className="stack-3">
         {erro && <Mensagem msg={{ tom: 'danger', texto: erro }} />}
-        {acao === 'programar' && <Campo id="conta" rotulo="Conta bancária" obrigatorio><select id="conta" className="ipt" value={form.conta} onChange={(e) => setForm({ ...form, conta: e.target.value })}><option value="">Selecione…</option>{(contas.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.descricao}</option>)}</select></Campo>}
+        {acao === 'programar' && <Campo id="conta" rotulo="Conta bancária" obrigatorio><SelectCadastro tipo="conta" onCriado={contas.recarregar} id="conta" className="ipt" value={form.conta} onChange={(e) => setForm({ ...form, conta: e.target.value })}><option value="">Selecione…</option>{(contas.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.descricao}</option>)}</SelectCadastro></Campo>}
         <Campo id="dt" rotulo={acao === 'programar' ? 'Data programada' : 'Data do pagamento'} obrigatorio><input id="dt" className="ipt" type="date" value={form.data} onChange={(e) => setForm({ ...form, data: e.target.value })} /></Campo>
         {acao === 'baixar' && ids.length === 1 && <Campo id="vp" rotulo="Valor pago" ajuda="Deixe vazio para o valor da parcela."><input id="vp" className="ipt" type="number" step="0.01" value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })} /></Campo>}
         {acao === 'baixar' && <Campo id="comp" rotulo="Comprovante"><input id="comp" className="ipt" type="file" accept="image/*,.pdf" onChange={(e) => setForm({ ...form, comprovante: e.target.files?.[0] ?? null })} style={{ paddingTop: 10 }} /></Campo>}
@@ -158,8 +160,8 @@ function NovoDocumento({ onFechar, onSalvo }) {
           <Campo id="d-tipo" rotulo="Tipo"><select id="d-tipo" className="ipt" value={f.tipo} onChange={set('tipo')}>{TIPOS_DOCUMENTO_FIN.filter((t) => t !== 'Medição').map((t) => <option key={t}>{t}</option>)}</select></Campo>
           <Campo id="d-num" rotulo="Número"><input id="d-num" className="ipt" value={f.numero} onChange={set('numero')} /></Campo>
         </div>
-        <Campo id="d-forn" rotulo="Fornecedor"><select id="d-forn" className="ipt" value={f.fornecedor_id} onChange={set('fornecedor_id')}><option value="">—</option>{(forn.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.nome_fantasia || x.razao_social}</option>)}</select></Campo>
-        <Campo id="d-plano" rotulo="Plano de contas" obrigatorio><select id="d-plano" className="ipt" value={f.plano_conta_id} onChange={set('plano_conta_id')}><option value="">Selecione…</option>{(plano.data ?? []).filter((p) => p.tipo === 'Despesa' && p.pai_id).map((p) => <option key={p.id} value={p.id}>{p.codigo} {p.descricao}</option>)}</select></Campo>
+        <Campo id="d-forn" rotulo="Fornecedor"><SelectCadastro tipo="fornecedor" onCriado={forn.recarregar} id="d-forn" className="ipt" value={f.fornecedor_id} onChange={set('fornecedor_id')}><option value="">—</option>{(forn.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.nome_fantasia || x.razao_social}</option>)}</SelectCadastro></Campo>
+        <Campo id="d-plano" rotulo="Plano de contas" obrigatorio><SelectCadastro tipo="plano" inicial={{ tipo: 'Despesa', pai_id: maeDeDespesa(plano.data ?? []) }} validar={serveParaDespesa(plano.data ?? [])} onCriado={plano.recarregar} id="d-plano" className="ipt" value={f.plano_conta_id} onChange={set('plano_conta_id')}><option value="">Selecione…</option>{(plano.data ?? []).filter((p) => p.tipo === 'Despesa' && p.pai_id).map((p) => <option key={p.id} value={p.id}>{p.codigo} {p.descricao}</option>)}</SelectCadastro></Campo>
         <div className="row-flex">
           <Campo id="d-valor" rotulo="Valor total" obrigatorio><input id="d-valor" className="ipt" type="number" step="0.01" value={f.valor_total} onChange={set('valor_total')} /></Campo>
           <Campo id="d-parc" rotulo="Parcelas"><input id="d-parc" className="ipt" type="number" min="1" max="24" value={f.parcelas} onChange={set('parcelas')} /></Campo>

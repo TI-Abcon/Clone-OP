@@ -1,12 +1,14 @@
 // Cadastros (ícone ⚙). As abas visíveis dependem do perfil (lib/perfis.js).
 import { useState } from 'react'
 import { useSessao } from '../lib/SessaoContext'
-import { abasCadastroDoPerfil, PERFIS , perfilPode} from '../lib/perfis'
+import { abasCadastroDoPerfil, PERFIS } from '../lib/perfis'
 import {
-  listarOrgaos, salvarOrgao, listarUsuarios, liberarUsuario, listarFornecedores, salvarFornecedor, listarInsumos,
+  listarOrgaos, listarUsuarios, liberarUsuario, listarFornecedores, listarInsumos,
   listarUnidades, listarBases, buscarServicos, obterServico, listarPlanoContas, listarContasBancarias, listarModelosFVS,
   listarAlcadas, listarObras,
 } from '../lib/dados'
+import { GavetaCadastro } from '../components/novo-cadastro'
+import { podeCadastrar } from '../lib/cadastros'
 import { brl, brlUnit, qtd, data, diasEntre, hojeISO } from '../lib/formato'
 import { PageHeader, Abas, Vazio, Chip, Conteudo, useDados, Tabela, Gaveta, Campo, Mensagem, Icon, Botao } from '../components'
 
@@ -31,46 +33,48 @@ export default function Cadastros() {
   )
 }
 
+/** Botão "Novo …" + a gaveta do cadastro; `editar(linha)` abre a mesma gaveta com o registro. */
+function useCadastro(tipo, recarregar) {
+  const { profile } = useSessao()
+  const [aberto, setAberto] = useState(null)
+  const pode = podeCadastrar(profile.role, tipo)
+  return {
+    editar: pode ? (linha) => setAberto(linha) : undefined,
+    botao: (rotulo) => pode && <Botao className="btn btn-primary" style={{ alignSelf: 'flex-end' }} onClick={() => setAberto({})}><Icon nome="mais" />{rotulo}</Botao>,
+    gaveta: <GavetaCadastro tipo={tipo} aberta={!!aberto} inicial={aberto} onFechar={() => setAberto(null)} onSalvo={() => { setAberto(null); recarregar() }} />,
+  }
+}
+
 function Empresas() {
-  const { empresas } = useSessao()
+  const { empresas, recarregarEmpresas } = useSessao()
+  const cad = useCadastro('empresa', recarregarEmpresas)
   const hoje = hojeISO()
   return (
-    <Tabela linhas={empresas} colunas={[
-      { id: 'nome', rotulo: 'Nome', render: (e) => <strong>{e.nome_curto}</strong> },
-      { id: 'razao', rotulo: 'Razão social', render: (e) => e.razao_social, mobile: false },
-      { id: 'tipo', rotulo: 'Tipo' },
-      { id: 'cnpj', rotulo: 'CNPJ', render: (e) => doc(e.cnpj) },
-      { id: 'part', rotulo: 'Part. ABCON', num: true, render: (e) => (e.participacao_abcon ? `${e.participacao_abcon}%` : '—') },
-      { id: 'cert', rotulo: 'Certificado A1', render: (e) => { const f = diasEntre(hoje, e.certificado_validade); return <span className={f <= 30 ? 't-danger t-strong' : ''}>{data(e.certificado_validade)}{f <= 30 ? ` (${f < 0 ? 'vencido' : `vence em ${f} dias`})` : ''}</span> } },
-    ]} />
+    <div className="stack-2">
+      {cad.botao('Nova empresa')}
+      <Tabela linhas={empresas} onAbrir={cad.editar} colunas={[
+        { id: 'nome', rotulo: 'Nome', render: (e) => <strong>{e.nome_curto}</strong> },
+        { id: 'razao', rotulo: 'Razão social', render: (e) => e.razao_social, mobile: false },
+        { id: 'tipo', rotulo: 'Tipo' },
+        { id: 'cnpj', rotulo: 'CNPJ', render: (e) => doc(e.cnpj) },
+        { id: 'part', rotulo: 'Part. ABCON', num: true, render: (e) => (e.participacao_abcon ? `${e.participacao_abcon}%` : '—') },
+        { id: 'cert', rotulo: 'Certificado A1', render: (e) => { const f = diasEntre(hoje, e.certificado_validade); return <span className={f <= 30 ? 't-danger t-strong' : ''}>{data(e.certificado_validade)}{f <= 30 ? ` (${f < 0 ? 'vencido' : `vence em ${f} dias`})` : ''}</span> } },
+      ]} />
+      {cad.gaveta}
+    </div>
   )
 }
 
 function Orgaos() {
-  const { ctx, profile } = useSessao()
   const lista = useDados(() => listarOrgaos(), [])
-  const [form, setForm] = useState(null)
-  const [erro, setErro] = useState(null)
-  async function salvar() {
-    const { erro } = await salvarOrgao(ctx, form)
-    if (erro) return setErro(erro)
-    setForm(null); lista.recarregar()
-  }
+  const cad = useCadastro('orgao', lista.recarregar)
   return (
     <div className="stack-2">
-      {perfilPode(profile.role, 'cadastrarOrgao') && <Botao className="btn btn-primary" style={{ alignSelf: 'flex-end' }} onClick={() => setForm({ nome: '', sigla: '', tipo: 'Público' })}><Icon nome="mais" />Novo órgão</Botao>}
+      {cad.botao('Novo órgão')}
       <Conteudo dados={lista} vazio={<Vazio texto="Nenhum órgão cadastrado." />}>
-        {(ls) => <Tabela linhas={ls} onAbrir={perfilPode(profile.role, 'cadastrarOrgao') ? (o) => setForm(o) : undefined} colunas={[{ id: 'sigla', rotulo: 'Sigla', render: (o) => <strong>{o.sigla}</strong> }, { id: 'nome', rotulo: 'Nome' }, { id: 'tipo', rotulo: 'Tipo' }]} />}
+        {(ls) => <Tabela linhas={ls} onAbrir={cad.editar} colunas={[{ id: 'sigla', rotulo: 'Sigla', render: (o) => <strong>{o.sigla}</strong> }, { id: 'nome', rotulo: 'Nome' }, { id: 'tipo', rotulo: 'Tipo' }]} />}
       </Conteudo>
-      <Gaveta aberta={!!form} titulo={form?.id ? 'Editar órgão' : 'Novo órgão'} onFechar={() => setForm(null)}
-        rodape={<><Botao className="btn btn-secondary" onClick={() => setForm(null)}>Cancelar</Botao><Botao className="btn btn-primary" onClick={salvar}>Salvar</Botao></>}>
-        {form && <div className="stack-3">
-          {erro && <Mensagem msg={{ tom: 'danger', texto: erro }} />}
-          <Campo id="o-nome" rotulo="Nome" obrigatorio><input id="o-nome" className="ipt" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} /></Campo>
-          <Campo id="o-sigla" rotulo="Sigla"><input id="o-sigla" className="ipt" value={form.sigla ?? ''} onChange={(e) => setForm({ ...form, sigla: e.target.value })} /></Campo>
-          <Campo id="o-tipo" rotulo="Tipo"><select id="o-tipo" className="ipt" value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}><option>Público</option><option>Privado</option></select></Campo>
-        </div>}
-      </Gaveta>
+      {cad.gaveta}
     </div>
   )
 }
@@ -79,22 +83,16 @@ function Fornecedores() {
   const { ctx } = useSessao()
   const [busca, setBusca] = useState('')
   const lista = useDados(() => listarFornecedores(ctx), [])
-  const [form, setForm] = useState(null)
-  const [erro, setErro] = useState(null)
+  const cad = useCadastro('fornecedor', lista.recarregar)
   const t = busca.trim().toLowerCase()
-  async function salvar() {
-    const { erro } = await salvarFornecedor(ctx, { ...form, categorias: String(form.categorias ?? '').split(',').map((x) => x.trim()).filter(Boolean) })
-    if (erro) return setErro(erro)
-    setForm(null); setErro(null); lista.recarregar()
-  }
   return (
     <div className="stack-2">
       <div className="row-between">
         <input className="ipt" type="search" style={{ maxWidth: 360 }} placeholder="Buscar por nome, CNPJ ou categoria" aria-label="Buscar fornecedor" value={busca} onChange={(e) => setBusca(e.target.value)} />
-        <Botao className="btn btn-primary" onClick={() => setForm({ razao_social: '', nome_fantasia: '', cnpj_cpf: '', tipo: 'Fornecedor', categorias: '', contato_nome: '', email: '', telefone: '' })}><Icon nome="mais" />Novo fornecedor</Botao>
+        {cad.botao('Novo fornecedor')}
       </div>
       <Conteudo dados={lista}>
-        {(ls) => <Tabela onAbrir={(f) => setForm({ ...f, categorias: (f.categorias ?? []).join(', ') })}
+        {(ls) => <Tabela onAbrir={cad.editar && ((f) => cad.editar({ ...f, categorias: (f.categorias ?? []).join(', ') }))}
           linhas={ls.filter((f) => !t || `${f.razao_social} ${f.nome_fantasia} ${f.cnpj_cpf} ${(f.categorias ?? []).join(' ')}`.toLowerCase().includes(t))} colunas={[
             { id: 'nome', rotulo: 'Nome', render: (f) => <strong>{f.nome_fantasia || f.razao_social}</strong> },
             { id: 'razao', rotulo: 'Razão social', render: (f) => f.razao_social, mobile: false },
@@ -103,16 +101,7 @@ function Fornecedores() {
             { id: 'cat', rotulo: 'Categorias', render: (f) => (f.categorias ?? []).join(', ') },
           ]} />}
       </Conteudo>
-      <Gaveta aberta={!!form} titulo={form?.id ? 'Editar fornecedor' : 'Novo fornecedor'} onFechar={() => { setForm(null); setErro(null) }}
-        rodape={<><Botao className="btn btn-secondary" onClick={() => setForm(null)}>Cancelar</Botao><Botao className="btn btn-primary" onClick={salvar}>Salvar</Botao></>}>
-        {form && <div className="stack-3">
-          {erro && <Mensagem msg={{ tom: 'danger', texto: erro }} />}
-          {[['razao_social', 'Razão social', true], ['nome_fantasia', 'Nome fantasia'], ['cnpj_cpf', 'CNPJ ou CPF', true], ['categorias', 'Categorias (separadas por vírgula)'], ['contato_nome', 'Contato'], ['email', 'E-mail'], ['telefone', 'Telefone']].map(([k, r, o]) => (
-            <Campo key={k} id={`f-${k}`} rotulo={r} obrigatorio={o}><input id={`f-${k}`} className="ipt" value={form[k] ?? ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></Campo>
-          ))}
-          <Campo id="f-tipo" rotulo="Tipo"><select id="f-tipo" className="ipt" value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}>{['Fornecedor', 'Empreiteiro', 'Prestador de serviço'].map((x) => <option key={x}>{x}</option>)}</select></Campo>
-        </div>}
-      </Gaveta>
+      {cad.gaveta}
     </div>
   )
 }
@@ -121,19 +110,32 @@ function Insumos() {
   const { ctx } = useSessao()
   const [busca, setBusca] = useState('')
   const lista = useDados(() => listarInsumos(ctx, { busca }), [busca])
+  const cad = useCadastro('insumo', lista.recarregar)
   return (
     <div className="stack-2">
-      <input className="ipt" type="search" style={{ maxWidth: 360 }} placeholder="Buscar por código ou descrição" aria-label="Buscar insumo" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      <div className="row-between">
+        <input className="ipt" type="search" style={{ maxWidth: 360 }} placeholder="Buscar por código ou descrição" aria-label="Buscar insumo" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        {cad.botao('Novo insumo')}
+      </div>
       <Conteudo dados={lista} vazio={<Vazio texto="Nenhum insumo encontrado." />}>
-        {(ls) => <Tabela linhas={ls} colunas={[{ id: 'codigo', rotulo: 'Código' }, { id: 'fonte', rotulo: 'Fonte' }, { id: 'descricao', rotulo: 'Descrição' }, { id: 'unidade', rotulo: 'Un' }, { id: 'tipo', rotulo: 'Tipo' }, { id: 'categoria', rotulo: 'Categoria', render: (i) => i.categoria ?? '—' }]} />}
+        {/* Só o insumo próprio se edita; o das bases oficiais vem da carga. */}
+        {(ls) => <Tabela linhas={ls} onAbrir={cad.editar && ((i) => i.fonte === 'Própria' && cad.editar(i))} colunas={[{ id: 'codigo', rotulo: 'Código', render: (i) => i.codigo ?? '—' }, { id: 'fonte', rotulo: 'Fonte' }, { id: 'descricao', rotulo: 'Descrição' }, { id: 'unidade', rotulo: 'Un' }, { id: 'tipo', rotulo: 'Tipo' }, { id: 'categoria', rotulo: 'Categoria', render: (i) => i.categoria ?? '—' }]} />}
       </Conteudo>
+      {cad.gaveta}
     </div>
   )
 }
 
 function Unidades() {
   const lista = useDados(() => listarUnidades(), [])
-  return <Conteudo dados={lista}>{(ls) => <Tabela linhas={ls} colunas={[{ id: 'sigla', rotulo: 'Sigla', render: (u) => <strong>{u.sigla}</strong> }, { id: 'descricao', rotulo: 'Descrição' }]} />}</Conteudo>
+  const cad = useCadastro('unidade', lista.recarregar)
+  return (
+    <div className="stack-2">
+      {cad.botao('Nova unidade')}
+      <Conteudo dados={lista}>{(ls) => <Tabela linhas={ls} colunas={[{ id: 'sigla', rotulo: 'Sigla', render: (u) => <strong>{u.sigla}</strong> }, { id: 'descricao', rotulo: 'Descrição' }]} />}</Conteudo>
+      {cad.gaveta}
+    </div>
+  )
 }
 
 function Bases() {
@@ -175,26 +177,45 @@ function Bases() {
 
 function Plano() {
   const lista = useDados(() => listarPlanoContas(), [])
-  return <Conteudo dados={lista}>{(ls) => <Tabela linhas={ls} colunas={[{ id: 'codigo', rotulo: 'Código', render: (p) => <span style={{ paddingLeft: p.pai_id ? 16 : 0, fontWeight: p.pai_id ? 400 : 700 }}>{p.codigo}</span> }, { id: 'descricao', rotulo: 'Descrição' }, { id: 'tipo', rotulo: 'Tipo' }]} />}</Conteudo>
+  const cad = useCadastro('plano', lista.recarregar)
+  return (
+    <div className="stack-2">
+      {cad.botao('Nova conta')}
+      <Conteudo dados={lista}>{(ls) => <Tabela linhas={ls} onAbrir={cad.editar && ((p) => cad.editar({ ...p, pai_id: p.pai_id ?? '' }))} colunas={[{ id: 'codigo', rotulo: 'Código', render: (p) => <span style={{ paddingLeft: p.pai_id ? 16 : 0, fontWeight: p.pai_id ? 400 : 700 }}>{p.codigo}</span> }, { id: 'descricao', rotulo: 'Descrição' }, { id: 'tipo', rotulo: 'Tipo' }]} />}</Conteudo>
+      {cad.gaveta}
+    </div>
+  )
 }
 
 function Contas() {
   const { ctx } = useSessao()
   const lista = useDados(() => listarContasBancarias(ctx), [])
-  return <Conteudo dados={lista} vazio={<Vazio texto="Nenhuma conta bancária." />}>{(ls) => <Tabela linhas={ls} colunas={[{ id: 'descricao', rotulo: 'Conta', render: (c) => <strong>{c.descricao}</strong> }, { id: 'empresa', rotulo: 'Empresa' }, { id: 'banco', rotulo: 'Banco' }, { id: 'ag', rotulo: 'Agência / conta', render: (c) => `${c.agencia} / ${c.conta}` }, { id: 'saldo', rotulo: 'Saldo inicial', num: true, render: (c) => brl(c.saldo_inicial) }, { id: 'em', rotulo: 'Em', render: (c) => data(c.data_saldo_inicial) }]} />}</Conteudo>
+  const cad = useCadastro('conta', lista.recarregar)
+  return (
+    <div className="stack-2">
+      {cad.botao('Nova conta bancária')}
+      <Conteudo dados={lista} vazio={<Vazio texto="Nenhuma conta bancária." />}>{(ls) => <Tabela linhas={ls} onAbrir={cad.editar} colunas={[{ id: 'descricao', rotulo: 'Conta', render: (c) => <strong>{c.descricao}</strong> }, { id: 'empresa', rotulo: 'Empresa' }, { id: 'banco', rotulo: 'Banco' }, { id: 'ag', rotulo: 'Agência / conta', render: (c) => `${c.agencia ?? '—'} / ${c.conta ?? '—'}` }, { id: 'saldo', rotulo: 'Saldo inicial', num: true, render: (c) => brl(c.saldo_inicial) }, { id: 'em', rotulo: 'Em', render: (c) => data(c.data_saldo_inicial) }]} />}</Conteudo>
+      {cad.gaveta}
+    </div>
+  )
 }
 
 function ModelosFVS() {
   const lista = useDados(() => listarModelosFVS(), [])
+  const cad = useCadastro('fvs', lista.recarregar)
   return (
-    <Conteudo dados={lista}>
-      {(ls) => ls.map((m) => (
-        <details key={m.id} className="card">
-          <summary style={{ cursor: 'pointer' }}><strong>{m.nome}</strong> <span className="t-caption">· {m.itens.length} verificações</span></summary>
-          <ol style={{ marginTop: 'var(--s2)' }}>{m.itens.map((i) => <li key={i.id}>{i.descricao} <span className="t-caption">— {i.criterio_aceitacao}</span></li>)}</ol>
-        </details>
-      ))}
-    </Conteudo>
+    <div className="stack-2">
+      {cad.botao('Novo modelo')}
+      <Conteudo dados={lista}>
+        {(ls) => ls.map((m) => (
+          <details key={m.id} className="card">
+            <summary style={{ cursor: 'pointer' }}><strong>{m.nome}</strong> <span className="t-caption">· {m.itens.length} verificações</span></summary>
+            <ol style={{ marginTop: 'var(--s2)' }}>{m.itens.map((i) => <li key={i.id}>{i.descricao}{i.criterio_aceitacao && <span className="t-caption"> — {i.criterio_aceitacao}</span>}</li>)}</ol>
+          </details>
+        ))}
+      </Conteudo>
+      {cad.gaveta}
+    </div>
   )
 }
 

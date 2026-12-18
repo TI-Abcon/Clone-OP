@@ -6,6 +6,7 @@ import { podeVerValores , perfilPode} from '../lib/perfis'
 import { TIPOS_ADITIVO } from '../lib/planilha'
 import { brl, brlUnit, qtd, data } from '../lib/formato'
 import { Vazio, Gaveta, Icon, Campo, Chip, Conteudo, useDados, Confirmar, Mensagem, Botao } from '../components'
+import { SelectCadastro } from '../components/novo-cadastro'
 
 const TOM = { Assinado: 'success', 'Em elaboração': 'warn', Cancelado: 'danger' }
 const LINHA_VAZIA = { tipo: 'Extensão', planilha_item_id: '', quantidade: '', novo: { descricao: '', unidade_id: 'un-un', preco_unitario: '', pai_id: '' } }
@@ -113,7 +114,7 @@ function NovoAditivo({ obra, onFechar, onSalvo }) {
                 <Campo id={`ad-pai-${k}`} rotulo="Etapa onde entra"><select id={`ad-pai-${k}`} className="ipt" value={l.novo.pai_id} onChange={(e) => mudarNovo(k, 'pai_id', e.target.value)}><option value="">Selecione…</option>{etapas.map((e) => <option key={e.id} value={e.id}>{e.numero} {e.descricao}</option>)}</select></Campo>
                 <Campo id={`ad-desc-${k}`} rotulo="Descrição do item novo" obrigatorio><input id={`ad-desc-${k}`} className="ipt" value={l.novo.descricao} onChange={(e) => mudarNovo(k, 'descricao', e.target.value)} /></Campo>
                 <div className="row-flex">
-                  <Campo id={`ad-un-${k}`} rotulo="Unidade"><select id={`ad-un-${k}`} className="ipt" value={l.novo.unidade_id} onChange={(e) => mudarNovo(k, 'unidade_id', e.target.value)}>{(unidades.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.sigla}</option>)}</select></Campo>
+                  <Campo id={`ad-un-${k}`} rotulo="Unidade"><SelectCadastro tipo="unidade" onCriado={unidades.recarregar} id={`ad-un-${k}`} className="ipt" value={l.novo.unidade_id} onChange={(e) => mudarNovo(k, 'unidade_id', e.target.value)}>{(unidades.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.sigla}</option>)}</SelectCadastro></Campo>
                   <Campo id={`ad-preco-${k}`} rotulo="Preço unitário"><input id={`ad-preco-${k}`} className="ipt" type="number" step="0.01" value={l.novo.preco_unitario} onChange={(e) => mudarNovo(k, 'preco_unitario', e.target.value)} /></Campo>
                 </div>
               </>

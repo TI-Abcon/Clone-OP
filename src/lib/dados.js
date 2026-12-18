@@ -23,6 +23,7 @@ import { niveisNecessarios, resultadoDocumento, podeResponder, validarResposta, 
 import { situacaoParcela, casarNota, liquido, avisosCertificado, calcularRetencoes, parcelaMovimentavel, PARCELA_FECHADA } from './financeiro.js'
 import { linhasBoletim, valorBoletim } from './medicoes.js'
 import { hojeISO, diasEntre, somarDias } from './formato.js'
+import { TIPOS_EMPRESA, TIPOS_ORGAO, TIPOS_FORNECEDOR, TIPOS_INSUMO, TIPOS_PLANO, soDigitos, texto } from './cadastros.js'
 
 /** Sem as chaves do Supabase (.env.local) o app roda com os dados de exemplo. */
 export const USAR_MOCK = !supabase
@@ -93,6 +94,15 @@ async function inserir(tabela, linha) {
   }
   T[tabela].push(linha)
   return linha
+}
+
+async function inserirVarios(tabela, linhas) {
+  if (!USAR_MOCK) {
+    const { error } = await supabase.from(tabela).insert(linhas)
+    if (error) throw error
+  }
+  T[tabela].push(...linhas)
+  return linhas
 }
 
 async function alterar(tabela, linha, campos) {
@@ -309,13 +319,38 @@ export const listarOrgaos = seguro(async function listarOrgaos() {
   return ok([...T.orgaos].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')))
 })
 
+/** Grava ou cria; devolve a linha salva (com id), para a tela já escolher o que foi criado. */
+async function gravar(tabela, id, campos) {
+  if (id) {
+    const linha = porId(T[tabela], id)
+    if (!linha) throw { code: 'P0001', message: 'Este registro não foi encontrado. Feche e abra a tela de novo.' }
+    return alterar(tabela, linha, campos)
+  }
+  return inserir(tabela, { ...campos, id: novoId(), ativo: true })
+}
+
 export const salvarOrgao = seguro(async function salvarOrgao(ctx, o) {
   await garantir()
   if (!pode(ctx, 'cadastrarOrgao')) return falha(SEM_ACESSO)
-  if (!o.nome?.trim()) return falha('Informe o nome do órgão.')
-  if (o.id) { const { id, ...campos } = o; await alterar('orgaos', porId(T.orgaos, id), campos) }
-  else await inserir('orgaos', { ...o, id: novoId(), ativo: true })
-  return ok(true)
+  if (!texto(o.nome)) return falha('Informe o nome do órgão.')
+  if (!TIPOS_ORGAO.includes(o.tipo)) return falha('Escolha o tipo do órgão.')
+  return ok(await gravar('orgaos', o.id, { nome: texto(o.nome), sigla: texto(o.sigla) || null, tipo: o.tipo }))
+})
+
+export const salvarEmpresa = seguro(async function salvarEmpresa(ctx, e) {
+  await garantir()
+  if (!pode(ctx, 'cadastrarEmpresa')) return falha(SEM_ACESSO)
+  if (!texto(e.razao_social) || !texto(e.nome_curto)) return falha('Informe a razão social e o nome curto.')
+  const cnpj = soDigitos(e.cnpj)
+  if (cnpj.length !== 14) return falha('CNPJ inválido: são 14 números.')
+  if (T.empresas.some((x) => x.cnpj === cnpj && x.id !== e.id)) return falha('Já existe empresa com este CNPJ.')
+  if (!TIPOS_EMPRESA.includes(e.tipo)) return falha('Escolha o tipo da empresa.')
+  const part = e.tipo === 'Consórcio' && e.participacao_abcon !== '' && e.participacao_abcon != null ? Number(e.participacao_abcon) : null
+  if (part !== null && !(part > 0 && part <= 100)) return falha('Participação da ABCON: maior que 0 e até 100%.')
+  return ok(await gravar('empresas', e.id, {
+    razao_social: texto(e.razao_social), nome_curto: texto(e.nome_curto), cnpj, tipo: e.tipo,
+    participacao_abcon: part, certificado_validade: e.certificado_validade || null,
+  }))
 })
 
 export const listarUsuarios = seguro(async function listarUsuarios(ctx) {
@@ -354,13 +389,16 @@ export const listarFornecedores = seguro(async function listarFornecedores(_ctx,
 export const salvarFornecedor = seguro(async function salvarFornecedor(ctx, f) {
   await garantir()
   if (!pode(ctx, 'cadastrarFornecedor')) return falha(SEM_ACESSO)
-  if (!f.razao_social?.trim()) return falha('Informe a razão social.')
-  const doc = String(f.cnpj_cpf ?? '').replace(/\D/g, '')
+  if (!texto(f.razao_social)) return falha('Informe a razão social.')
+  const doc = soDigitos(f.cnpj_cpf)
   if (doc.length !== 11 && doc.length !== 14) return falha('CNPJ ou CPF inválido.')
   if (T.fornecedores.some((x) => x.cnpj_cpf === doc && x.id !== f.id)) return falha('Já existe fornecedor com este CNPJ/CPF.')
-  if (f.id) { const { id, ...campos } = f; await alterar('fornecedores', porId(T.fornecedores, id), { ...campos, cnpj_cpf: doc }) }
-  else await inserir('fornecedores', { ...f, cnpj_cpf: doc, id: novoId(), ativo: true })
-  return ok(true)
+  if (!TIPOS_FORNECEDOR.includes(f.tipo)) return falha('Escolha o tipo.')
+  const categorias = Array.isArray(f.categorias) ? f.categorias : String(f.categorias ?? '').split(',').map(texto).filter(Boolean)
+  return ok(await gravar('fornecedores', f.id, {
+    razao_social: texto(f.razao_social), nome_fantasia: texto(f.nome_fantasia) || null, cnpj_cpf: doc, tipo: f.tipo, categorias,
+    contato_nome: texto(f.contato_nome) || null, email: texto(f.email) || null, telefone: texto(f.telefone) || null,
+  }))
 })
 
 export const listarInsumos = seguro(async function listarInsumos(_ctx, { busca, tipo } = {}) {
@@ -375,6 +413,32 @@ export const listarInsumos = seguro(async function listarInsumos(_ctx, { busca, 
 export const listarUnidades = seguro(async function listarUnidades() {
   await garantir()
   return ok(T.unidades)
+})
+
+/** Unidade é só criada (o banco não deixa alterar: a sigla aparece em toda planilha). */
+export const salvarUnidade = seguro(async function salvarUnidade(ctx, u) {
+  await garantir()
+  if (!pode(ctx, 'cadastrarUnidade')) return falha(SEM_ACESSO)
+  const sigla = texto(u.sigla)
+  if (!sigla || !texto(u.descricao)) return falha('Informe a sigla e a descrição.')
+  if (T.unidades.some((x) => x.sigla.toLowerCase() === sigla.toLowerCase())) return falha('Já existe unidade com esta sigla.')
+  return ok(await inserir('unidades', { id: novoId(), sigla, descricao: texto(u.descricao) }))
+})
+
+/** Insumo cadastrado na mão é da fonte "Própria"; os das bases PMSP chegam pela carga. */
+export const salvarInsumo = seguro(async function salvarInsumo(ctx, i) {
+  await garantir()
+  if (!pode(ctx, 'cadastrarInsumo')) return falha(SEM_ACESSO)
+  // O insumo das bases oficiais vem da carga: mudar a unidade dele mudaria toda composição que o usa.
+  if (i.id && porId(T.insumos, i.id)?.fonte !== 'Própria') return falha('Só o insumo próprio pode ser alterado; os das bases oficiais vêm da carga.')
+  if (!texto(i.descricao)) return falha('Informe a descrição do insumo.')
+  if (!porId(T.unidades, i.unidade_id)) return falha('Escolha a unidade.')
+  if (!TIPOS_INSUMO.includes(i.tipo)) return falha('Escolha o tipo do insumo.')
+  const linha = await gravar('insumos', i.id, {
+    codigo: texto(i.codigo) || null, fonte: i.fonte ?? 'Própria', descricao: texto(i.descricao),
+    unidade_id: i.unidade_id, tipo: i.tipo, categoria: texto(i.categoria) || null,
+  })
+  return ok({ ...linha, unidade: siglaUnidade(linha.unidade_id) })
 })
 
 export const listarBases = seguro(async function listarBases() {
@@ -424,6 +488,25 @@ export const listarPlanoContas = seguro(async function listarPlanoContas() {
   return ok([...T.plano_contas].sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true })))
 })
 
+export const salvarPlanoConta = seguro(async function salvarPlanoConta(ctx, p) {
+  await garantir()
+  if (!pode(ctx, 'cadastrarFinanceiro')) return falha(SEM_ACESSO)
+  const codigo = texto(p.codigo)
+  if (!codigo || !texto(p.descricao)) return falha('Informe o código e a descrição.')
+  if (T.plano_contas.some((x) => x.codigo === codigo && x.id !== p.id)) return falha('Já existe conta com este código.')
+  const pai = p.pai_id ? porId(T.plano_contas, p.pai_id) : null
+  if (p.pai_id && !pai) return falha('Conta-mãe não encontrada.')
+  // O plano tem dois níveis: a mãe é uma conta principal, e nunca a própria conta.
+  if (pai && (pai.pai_id || pai.id === p.id)) return falha('A conta-mãe precisa ser uma conta principal.')
+  const filhas = p.id ? T.plano_contas.filter((x) => x.pai_id === p.id) : []
+  if (filhas.length && pai) return falha('Esta conta tem subcontas: ela não pode virar subconta.')
+  // A subconta herda o tipo da mãe: despesa embaixo de receita bagunça o DRE.
+  const tipo = pai ? pai.tipo : p.tipo
+  if (!TIPOS_PLANO.includes(tipo)) return falha('Escolha se é receita ou despesa.')
+  if (filhas.some((x) => x.tipo !== tipo)) return falha('Esta conta tem subcontas de outro tipo: o tipo dela não muda.')
+  return ok(await gravar('plano_contas', p.id, { codigo, descricao: texto(p.descricao), pai_id: pai?.id ?? null, tipo }))
+})
+
 export const listarContasBancarias = seguro(async function listarContasBancarias(ctx) {
   await garantir()
   if (!pode(ctx, 'movimentarFinanceiro')) return falha(SEM_ACESSO)
@@ -431,9 +514,41 @@ export const listarContasBancarias = seguro(async function listarContasBancarias
     .map((c) => ({ ...c, empresa: porId(T.empresas, c.empresa_id)?.nome_curto })))
 })
 
+export const salvarContaBancaria = seguro(async function salvarContaBancaria(ctx, c) {
+  await garantir()
+  if (!pode(ctx, 'cadastrarFinanceiro')) return falha(SEM_ACESSO)
+  if (!porId(T.empresas, c.empresa_id) || !empresaNoEscopo(ctx, c.empresa_id)) return falha('Escolha a empresa da conta.')
+  if (!texto(c.banco) || !texto(c.descricao)) return falha('Informe o banco e um nome para a conta.')
+  const saldo = c.saldo_inicial === '' || c.saldo_inicial == null ? 0 : Number(c.saldo_inicial)
+  if (!Number.isFinite(saldo)) return falha('Saldo inicial inválido.')
+  const linha = await gravar('contas_bancarias', c.id, {
+    empresa_id: c.empresa_id, banco: texto(c.banco), agencia: texto(c.agencia) || null, conta: texto(c.conta) || null,
+    descricao: texto(c.descricao), saldo_inicial: r2(saldo), data_saldo_inicial: c.data_saldo_inicial || hoje(),
+  })
+  return ok({ ...linha, empresa: porId(T.empresas, linha.empresa_id)?.nome_curto })
+})
+
 export const listarModelosFVS = seguro(async function listarModelosFVS() {
   await garantir()
-  return ok(T.fvs_modelos.map((m) => ({ ...m, itens: T.fvs_modelo_itens.filter((i) => i.modelo_id === m.id).sort((a, b) => a.ordem - b.ordem) })))
+  return ok(T.fvs_modelos.filter((m) => m.ativo).map((m) => ({ ...m, itens: T.fvs_modelo_itens.filter((i) => i.modelo_id === m.id).sort((a, b) => a.ordem - b.ordem) })))
+})
+
+/** Modelo novo com as verificações, na ordem em que foram escritas. */
+export const criarModeloFVS = seguro(async function criarModeloFVS(ctx, { nome, itens }) {
+  await garantir()
+  if (!pode(ctx, 'cadastrarModeloFVS')) return falha(SEM_ACESSO)
+  if (!texto(nome)) return falha('Informe o nome do modelo.')
+  const validos = (itens ?? []).filter((i) => texto(i.descricao))
+  if (!validos.length) return falha('Escreva pelo menos uma verificação.')
+  const modelo = await inserir('fvs_modelos', { id: novoId(), nome: texto(nome), ativo: true })
+  const linhas = validos.map((i, k) => ({ id: novoId(), modelo_id: modelo.id, ordem: k + 1, descricao: texto(i.descricao), criterio_aceitacao: texto(i.criterio_aceitacao) || null }))
+  try {
+    await inserirVarios('fvs_modelo_itens', linhas) // um comando só: entram todas ou nenhuma
+  } catch (e) {
+    await alterar('fvs_modelos', modelo, { ativo: false }) // modelo sem verificação não aparece para escolher
+    throw e
+  }
+  return ok({ ...modelo, itens: linhas })
 })
 
 export const listarAlcadas = seguro(async function listarAlcadas(ctx) {

@@ -7,6 +7,8 @@ import { obterMapa, salvarPrecoCotacao, salvarCondicoesFornecedor, salvarEscolha
 import { alertasPreco, menorPreco, tomSituacaoCompra } from '../lib/compras'
 import { brl, brlUnit, qtd, data, pct } from '../lib/formato'
 import { PageHeader, Conteudo, useDados, Mensagem, Chip, Icon, Confirmar, Botao } from '../components'
+import { SelectCadastro } from '../components/novo-cadastro'
+import { serveParaCotacao } from '../lib/cadastros'
 
 export default function MapaCotacao({ goto, params }) {
   const { ctx } = useSessao()
@@ -128,10 +130,10 @@ function Mapa({ m, goto, recarregar }) {
       {ed && (
         <div className="row-between">
           <div className="row-flex">
-            <select className="ipt" style={{ maxWidth: 260 }} aria-label="Incluir fornecedor" value={novoForn} onChange={(e) => setNovoForn(e.target.value)}>
+            <SelectCadastro tipo="fornecedor" validar={serveParaCotacao} onCriado={todosForn.recarregar} style={{ maxWidth: 260 }} aria-label="Incluir fornecedor" value={novoForn} onChange={(e) => setNovoForn(e.target.value)}>
               <option value="">Incluir fornecedor…</option>
               {(todosForn.data ?? []).filter((f) => !m.fornecedores.some((x) => x.fornecedor_id === f.id)).map((f) => <option key={f.id} value={f.id}>{f.nome_fantasia || f.razao_social}</option>)}
-            </select>
+            </SelectCadastro>
             <Botao className="btn btn-secondary" disabled={!novoForn} onClick={incluir}>Incluir</Botao>
             <Botao className="btn btn-secondary" disabled title="O envio por e-mail ao fornecedor entra com o banco"><Icon nome="arquivo" />Enviar pedido de cotação</Botao>
           </div>

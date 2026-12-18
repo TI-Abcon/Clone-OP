@@ -2,6 +2,7 @@
 // Cada caso roda contra os dados de exemplo, como a tela chamaria.
 import * as M from '../src/lib/mockData.js'
 import * as D from '../src/lib/dados.js'
+import * as C from '../src/lib/cadastros.js'
 
 let ok = 0, tot = 0
 function conferir(d, real, esperado) {
@@ -100,6 +101,48 @@ conferir('senha nova curta é recusada', (await D.trocarSenha('123')).erro, 'A s
 conferir('conta com senha curta é recusada pela mesma regra', (await D.criarConta({ nome: 'X', email: 'x@teste.local', senha: '1234567' })).erro, 'A senha precisa ter pelo menos 8 caracteres.')
 conferir('fora do navegador não há troca de senha pendente', D.precisaTrocarSenha(), false)
 conferir('fora do navegador não há aviso de link vencido', D.avisoDoLinkDoEmail(), '')
+
+// ── "+ Novo" nos seletores: o cadastro criado volta com id, para a tela já escolher ──
+const org = await D.salvarOrgao(bruno, { nome: ' Prefeitura de Osasco ', sigla: 'PMO', tipo: 'Público' })
+conferir('órgão novo volta com id e nome limpo', [org.erro, typeof org.data?.id, org.data?.nome], [null, 'string', 'Prefeitura de Osasco'])
+conferir('só a Diretoria cadastra órgão', (await D.salvarOrgao(mirela, { nome: 'X', tipo: 'Público' })).erro, 'Você não tem acesso a esta informação.')
+conferir('tipo de órgão fora da lista é recusado', (await D.salvarOrgao(bruno, { nome: 'X', tipo: 'Federal' })).erro, 'Escolha o tipo do órgão.')
+const emp = await D.salvarEmpresa(bruno, { razao_social: 'Consórcio Teste', nome_curto: 'Teste', cnpj: '11.222.333/0001-81', tipo: 'Consórcio', participacao_abcon: '60' })
+conferir('empresa nova guarda o CNPJ só com números', [emp.erro, emp.data?.cnpj, emp.data?.participacao_abcon], [null, '11222333000181', 60])
+conferir('CNPJ repetido é recusado', (await D.salvarEmpresa(bruno, { razao_social: 'Y', nome_curto: 'Y', cnpj: '11222333000181', tipo: 'Empresa' })).erro, 'Já existe empresa com este CNPJ.')
+conferir('CNPJ curto é recusado', (await D.salvarEmpresa(bruno, { razao_social: 'Y', nome_curto: 'Y', cnpj: '123', tipo: 'Empresa' })).erro, 'CNPJ inválido: são 14 números.')
+const fn = await D.salvarFornecedor(mirela, { razao_social: 'Empreiteira Nova', cnpj_cpf: '12.345.678/0001-90', tipo: 'Empreiteiro', categorias: 'alvenaria, reboco' })
+conferir('fornecedor novo: categorias viram lista', [fn.erro, fn.data?.categorias], [null, ['alvenaria', 'reboco']])
+conferir('unidade com sigla repetida é recusada', (await D.salvarUnidade(bruno, { sigla: 'M²', descricao: 'x' })).erro, 'Já existe unidade com esta sigla.')
+conferir('só a Diretoria cria unidade', (await D.salvarUnidade(mirela, { sigla: 'cx', descricao: 'caixa' })).erro, 'Você não tem acesso a esta informação.')
+const ins = await D.salvarInsumo(mirela, { descricao: 'Pedreiro', unidade_id: 'un-m', tipo: 'Mão de obra' })
+conferir('insumo novo é da fonte Própria e volta com a sigla', [ins.erro, ins.data?.fonte, ins.data?.unidade], [null, 'Própria', 'm'])
+conferir('insumo sem unidade é recusado', (await D.salvarInsumo(mirela, { descricao: 'X', unidade_id: '', tipo: 'Material' })).erro, 'Escolha a unidade.')
+conferir('Engenheiro não cria insumo', (await D.salvarInsumo(ricardo, { descricao: 'X', unidade_id: 'un-m', tipo: 'Material' })).erro, 'Você não tem acesso a esta informação.')
+const pc = await D.salvarPlanoConta(paula, { codigo: '2.9', descricao: 'Fretes', pai_id: 'pc-2', tipo: 'Receita' })
+conferir('subconta herda o tipo da conta-mãe', [pc.erro, pc.data?.tipo, pc.data?.pai_id], [null, 'Despesa', 'pc-2'])
+conferir('código do plano repetido é recusado', (await D.salvarPlanoConta(paula, { codigo: '2.9', descricao: 'X', tipo: 'Despesa' })).erro, 'Já existe conta com este código.')
+const cb = await D.salvarContaBancaria(paula, { empresa_id: 'emp-abcon', banco: 'Itaú', descricao: 'ABCON — Itaú', saldo_inicial: '1000.555' })
+conferir('conta bancária nova: saldo em centavos e data de hoje', [cb.erro, cb.data?.saldo_inicial, cb.data?.data_saldo_inicial, cb.data?.empresa], [null, 1000.56, M.contas_bancarias.at(-1).data_saldo_inicial, 'ABCON'])
+conferir('conta de empresa fora da escolhida no topo é recusada', (await D.salvarContaBancaria(ctxDe('u-paula', 'emp-corregos'), { empresa_id: 'emp-abcon', banco: 'X', descricao: 'X' })).erro, 'Escolha a empresa da conta.')
+const fvs = await D.criarModeloFVS(bruno, { nome: 'Alvenaria', itens: [{ descricao: 'Prumo', criterio_aceitacao: '≤ 3 mm/m' }, { descricao: '  ' }, { descricao: 'Amarração' }] })
+conferir('modelo de FVS ignora verificação em branco e numera em ordem', [fvs.erro, fvs.data?.itens.map((i) => [i.ordem, i.descricao])], [null, [[1, 'Prumo'], [2, 'Amarração']]])
+conferir('modelo sem verificação é recusado', (await D.criarModeloFVS(bruno, { nome: 'X', itens: [{ descricao: '' }] })).erro, 'Escreva pelo menos uma verificação.')
+
+// ── Revisão do "+ Novo": regras que antes só a tela segurava ──
+const oficial = M.insumos.find((i) => i.fonte && i.fonte !== 'Própria')
+conferir('insumo da base oficial não é alterado', (await D.salvarInsumo(mirela, { ...oficial, descricao: 'mexido' })).erro, 'Só o insumo próprio pode ser alterado; os das bases oficiais vêm da carga.')
+conferir('insumo próprio é alterado', (await D.salvarInsumo(mirela, { ...ins.data, descricao: 'Pedreiro oficial' })).data?.descricao, 'Pedreiro oficial')
+conferir('conta não é mãe dela mesma', (await D.salvarPlanoConta(paula, { id: 'pc-2', codigo: '2', descricao: 'Custos', pai_id: 'pc-2' })).erro, 'A conta-mãe precisa ser uma conta principal.')
+conferir('subconta não é mãe', (await D.salvarPlanoConta(paula, { codigo: '2.9.1', descricao: 'X', pai_id: pc.data.id })).erro, 'A conta-mãe precisa ser uma conta principal.')
+conferir('conta com subcontas não troca de tipo', (await D.salvarPlanoConta(paula, { id: 'pc-2', codigo: '2', descricao: 'Custos', pai_id: '', tipo: 'Receita' })).erro, 'Esta conta tem subcontas de outro tipo: o tipo dela não muda.')
+conferir('participação zero é recusada com a frase certa', (await D.salvarEmpresa(bruno, { razao_social: 'Z', nome_curto: 'Z', cnpj: '99888777000166', tipo: 'Consórcio', participacao_abcon: '0' })).erro, 'Participação da ABCON: maior que 0 e até 100%.')
+conferir('editar registro que sumiu dá frase clara', await D.salvarOrgao(bruno, { id: 'nao-existe', nome: 'X', tipo: 'Público' }).catch((e) => e.message), 'Este registro não foi encontrado. Feche e abra a tela de novo.')
+conferir('"+ Novo" do contrato recusa tipo Fornecedor', [C.serveParaContrato({ tipo: 'Fornecedor' }) !== null, C.serveParaContrato({ tipo: 'Prestador de serviço' })], [true, null])
+conferir('"+ Nova função" só aceita mão de obra', [C.serveComoFuncao({ tipo: 'Material' }) !== null, C.serveComoFuncao({ tipo: 'Mão de obra' })], [true, null])
+conferir('"+ Nova conta" na despesa exige mãe de despesa', [C.serveParaDespesa(M.plano_contas)({ pai_id: '' }) !== null, C.serveParaDespesa(M.plano_contas)({ pai_id: 'pc-1' }) !== null, C.serveParaDespesa(M.plano_contas)({ pai_id: 'pc-2' })], [true, true, null])
+conferir('mãe de despesa sugerida', C.maeDeDespesa(M.plano_contas), 'pc-2')
+conferir('quem cadastra o quê', [C.podeCadastrar('Comprador', 'insumo'), C.podeCadastrar('Engenheiro', 'insumo'), C.podeCadastrar('Financeiro', 'conta'), C.podeCadastrar('Comprador', 'plano')], [true, false, true, false])
 
 console.log(`${ok}/${tot} — camada de dados`)
 if (ok !== tot) process.exit(1)

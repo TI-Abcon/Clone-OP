@@ -159,6 +159,12 @@ const ACOES = {
   movimentarFinanceiro: ['Diretoria', 'Financeiro'],
   cadastrarFornecedor: ['Diretoria', 'Comprador'],
   cadastrarOrgao: ['Diretoria'],
+  // As mesmas listas das políticas de insert do banco (migration cadastros-obras).
+  cadastrarEmpresa: ['Diretoria'],
+  cadastrarUnidade: ['Diretoria'],
+  cadastrarInsumo: ['Diretoria', 'Comprador'],
+  cadastrarFinanceiro: ['Diretoria', 'Financeiro'],
+  cadastrarModeloFVS: ['Diretoria'],
   gerenciarUsuarios: ['Diretoria'],
 }
 export const ACOES_DO_SISTEMA = Object.keys(ACOES)

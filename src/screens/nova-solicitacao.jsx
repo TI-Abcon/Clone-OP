@@ -6,6 +6,8 @@ import { listarObras, itensParaSolicitar, insumosParaSolicitar, linhaNaoOrcada, 
 import { analisarSolicitacao, avisoAprovacao, saldoInsumo } from '../lib/compras'
 import { qtd, hojeISO, somarDias } from '../lib/formato'
 import { PageHeader, Vazio, Campo, Icon, Mensagem, Gaveta, Chip, Botao } from '../components'
+import { GavetaCadastro } from '../components/novo-cadastro'
+import { podeCadastrar } from '../lib/cadastros'
 
 export default function NovaSolicitacao({ goto, params }) {
   const { ctx } = useSessao()
@@ -155,21 +157,29 @@ export default function NovaSolicitacao({ goto, params }) {
 }
 
 function BuscarInsumo({ aberta, onFechar, onEscolher }) {
-  const { ctx } = useSessao()
+  const { ctx, profile } = useSessao()
   const [termo, setTermo] = useState('')
   const [lista, setLista] = useState([])
+  const [cadastrando, setCadastrando] = useState(false)
   useEffect(() => { if (aberta) listarInsumos(ctx, { busca: termo }).then(({ data }) => setLista(data ?? [])) }, [aberta, termo])
   return (
-    <Gaveta aberta={aberta} titulo="Insumo não orçado" onFechar={onFechar}>
-      <div className="stack-2">
-        <p className="t-caption">Insumo fora da composição: a solicitação vai para aprovação da Diretoria.</p>
-        <input className="ipt" type="search" autoFocus placeholder="Buscar insumo por código ou descrição" aria-label="Buscar insumo" value={termo} onChange={(e) => setTermo(e.target.value)} />
-        {lista.slice(0, 20).map((i) => (
-          <button key={i.id} className="btn btn-secondary" style={{ justifyContent: 'space-between', height: 'auto', padding: 10, textAlign: 'left' }} onClick={() => onEscolher(i)}>
-            <span>{i.descricao}<br /><span className="t-caption">{i.codigo} · {i.tipo} · {i.unidade}</span></span><Icon nome="mais" />
-          </button>
-        ))}
-      </div>
-    </Gaveta>
+    <>
+      <Gaveta aberta={aberta} titulo="Insumo não orçado" onFechar={onFechar}>
+        <div className="stack-2">
+          <p className="t-caption">Insumo fora da composição: a solicitação vai para aprovação da Diretoria.</p>
+          <input className="ipt" type="search" autoFocus placeholder="Buscar insumo por código ou descrição" aria-label="Buscar insumo" value={termo} onChange={(e) => setTermo(e.target.value)} />
+          {podeCadastrar(profile.role, 'insumo') && (
+            <Botao className="btn btn-secondary" onClick={() => setCadastrando(true)}><Icon nome="mais" />Cadastrar insumo novo</Botao>
+          )}
+          {lista.slice(0, 20).map((i) => (
+            <button key={i.id} className="btn btn-secondary" style={{ justifyContent: 'space-between', height: 'auto', padding: 10, textAlign: 'left' }} onClick={() => onEscolher(i)}>
+              <span>{i.descricao}<br /><span className="t-caption">{i.codigo ?? 'Próprio'} · {i.tipo} · {i.unidade}</span></span><Icon nome="mais" />
+            </button>
+          ))}
+        </div>
+      </Gaveta>
+      <GavetaCadastro tipo="insumo" aberta={cadastrando} inicial={{ descricao: termo }} onFechar={() => setCadastrando(false)}
+        onSalvo={(insumo) => { setCadastrando(false); onEscolher(insumo) }} />
+    </>
   )
 }

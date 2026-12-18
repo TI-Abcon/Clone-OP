@@ -5,6 +5,7 @@ import { listarOrgaos, salvarObra, listarEquipeDaObra } from '../lib/dados'
 import { podeVerValores, perfilPode } from '../lib/perfis'
 import { SITUACOES_OBRA, CATEGORIAS_OBRA, MODALIDADES, REGIMES, validarObra, completarPrazo } from '../lib/obras'
 import { Campo, Confirmar } from '../components'
+import { SelectCadastro } from '../components/novo-cadastro'
 
 const VAZIA = {
   empresa_id: '', orgao_id: '', codigo: '', nome: '', nome_curto: '', situacao: 'Não iniciada', categoria: 'Obra pública',
@@ -15,7 +16,7 @@ const VAZIA = {
 }
 
 export default function AbaDados({ obra, onSalvo, onCancelar }) {
-  const { profile, empresas, ctx } = useSessao()
+  const { profile, empresas, recarregarEmpresas, ctx } = useSessao()
   const [form, setForm] = useState(() => {
     const base = { ...VAZIA, ...(obra ?? {}) }
     for (const k of Object.keys(base)) if (base[k] === null) base[k] = ''
@@ -33,7 +34,8 @@ export default function AbaDados({ obra, onSalvo, onCancelar }) {
   const podeEditar = perfilPode(role, obra ? 'editarObra' : 'criarObra')
   const verValores = podeVerValores(role)
 
-  useEffect(() => { listarOrgaos().then(({ data }) => setOrgaos(data ?? [])) }, [])
+  const carregarOrgaos = () => listarOrgaos().then(({ data }) => setOrgaos(data ?? []))
+  useEffect(() => { carregarOrgaos() }, [])
   useEffect(() => { if (obra?.id) listarEquipeDaObra(ctx, obra.id).then(({ data }) => setEquipe(data ?? [])) }, [obra?.id])
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
@@ -60,17 +62,20 @@ export default function AbaDados({ obra, onSalvo, onCancelar }) {
   }
 
   const campo = (k, rotulo, props = {}, opcoes) => {
-    const { obrigatorio, className, ajuda, ...resto } = props
+    const { obrigatorio, className, ajuda, cadastro, onCriado, ...resto } = props
     const desab = !podeEditar || resto.disabled
+    const itens = opcoes && [
+      <option key="" value="">Selecione…</option>,
+      ...opcoes.map((o) => typeof o === 'string'
+        ? <option key={o} value={o}>{o}</option>
+        : <option key={o.value} value={o.value}>{o.label}</option>),
+    ]
     return (
       <Campo id={k} rotulo={rotulo} obrigatorio={obrigatorio} erro={erros[k]} ajuda={ajuda} className={className}>
-        {opcoes ? (
-          <select id={k} className="ipt" value={form[k]} onChange={set(k)} disabled={desab} aria-invalid={!!erros[k]}>
-            <option value="">Selecione…</option>
-            {opcoes.map((o) => typeof o === 'string'
-              ? <option key={o} value={o}>{o}</option>
-              : <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+        {cadastro ? (
+          <SelectCadastro tipo={cadastro} onCriado={onCriado} id={k} value={form[k]} onChange={set(k)} disabled={desab} aria-invalid={!!erros[k]}>{itens}</SelectCadastro>
+        ) : opcoes ? (
+          <select id={k} className="ipt" value={form[k]} onChange={set(k)} disabled={desab} aria-invalid={!!erros[k]}>{itens}</select>
         ) : resto.type === 'textarea' ? (
           <textarea id={k} className="ipt" value={form[k]} onChange={set(k)} disabled={desab} />
         ) : (
@@ -85,8 +90,8 @@ export default function AbaDados({ obra, onSalvo, onCancelar }) {
       <section className="card stack-3">
         <h2>Identificação</h2>
         <div className="grade-form">
-          {campo('empresa_id', 'Empresa', { obrigatorio: true, disabled: role !== 'Diretoria' }, empresas.map((e) => ({ value: e.id, label: e.nome_curto })))}
-          {campo('orgao_id', 'Órgão contratante', { obrigatorio: true }, orgaos.map((o) => ({ value: o.id, label: `${o.sigla} — ${o.nome}` })))}
+          {campo('empresa_id', 'Empresa', { obrigatorio: true, disabled: role !== 'Diretoria', cadastro: 'empresa', onCriado: recarregarEmpresas }, empresas.map((e) => ({ value: e.id, label: e.nome_curto })))}
+          {campo('orgao_id', 'Órgão contratante', { obrigatorio: true, cadastro: 'orgao', onCriado: carregarOrgaos }, orgaos.map((o) => ({ value: o.id, label: o.sigla ? `${o.sigla} — ${o.nome}` : o.nome })))}
           {campo('codigo', 'Código', { obrigatorio: true, placeholder: 'ex.: 2.1' })}
           {campo('nome', 'Nome', { obrigatorio: true, className: 'col-2' })}
           {campo('nome_curto', 'Nome curto', { obrigatorio: true, ajuda: 'Aparece nos cartões.' })}

@@ -132,12 +132,19 @@ export function Abas({ abas, ativa, onTrocar }) {
   )
 }
 
+// Gavetas podem abrir uma por cima da outra ("+ Novo" dentro de um formulário):
+// o Esc fecha só a de cima.
+const pilhaEsc = []
 function useEsc(aberto, onFechar) {
+  const fechar = useRef(onFechar)
+  useEffect(() => { fechar.current = onFechar })
   useEffect(() => {
     if (!aberto) return
-    const f = (e) => { if (e.key === 'Escape') onFechar() }
+    const eu = {}
+    pilhaEsc.push(eu)
+    const f = (e) => { if (e.key === 'Escape' && pilhaEsc.at(-1) === eu) fechar.current() }
     window.addEventListener('keydown', f)
-    return () => window.removeEventListener('keydown', f)
+    return () => { window.removeEventListener('keydown', f); pilhaEsc.splice(pilhaEsc.indexOf(eu), 1) }
   }, [aberto])
 }
 

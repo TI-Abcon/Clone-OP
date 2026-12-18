@@ -7,6 +7,8 @@ import { listarRDOsDoMes, obterRDO, salvarRDO, opcoesDeCampo, efetivoAnterior, a
 import { CLIMAS, VINCULOS, resumoEfetivo, podeEditarRDO } from '../lib/medicoes'
 import { hojeISO, data, qtd } from '../lib/formato'
 import { Conteudo, useDados, Mensagem, Icon, Chip, Campo, Botao } from '../components'
+import { SelectCadastro } from '../components/novo-cadastro'
+import { serveComoFuncao } from '../lib/cadastros'
 
 const TOM = { Rascunho: 'warn', Preenchido: 'info', Fechado: 'success' }
 const BLOCOS = ['Clima', 'Efetivo', 'Serviços', 'Ocorrências', 'Fotos']
@@ -72,12 +74,12 @@ function Dia({ obra, dia, onSalvo }) {
   const opcoes = useDados(() => opcoesDeCampo(ctx, obra.id), [obra.id])
   return (
     <Conteudo dados={rdo} linhas={4}>
-      {(r) => opcoes.data && <Formulario obra={obra} dia={dia} rdo={r} opcoes={opcoes.data} role={profile.role} onSalvo={() => { rdo.recarregar(); onSalvo() }} />}
+      {(r) => opcoes.data && <Formulario obra={obra} dia={dia} rdo={r} opcoes={opcoes.data} onNovaFuncao={opcoes.recarregar} role={profile.role} onSalvo={() => { rdo.recarregar(); onSalvo() }} />}
     </Conteudo>
   )
 }
 
-function Formulario({ obra, dia, rdo, opcoes, role, onSalvo }) {
+function Formulario({ obra, dia, rdo, opcoes, onNovaFuncao, role, onSalvo }) {
   const { ctx } = useSessao()
   const editavel = podeEditarRDO(rdo, role)
   const [form, setForm] = useState(() => ({
@@ -126,7 +128,7 @@ function Formulario({ obra, dia, rdo, opcoes, role, onSalvo }) {
       </div>
       {form.efetivo.map((e, k) => (
         <div key={k} className="card card-tint grade-form">
-          <Campo id={`ef-f-${k}`} rotulo="Função"><select id={`ef-f-${k}`} className="ipt" disabled={!editavel} value={e.insumo_id} onChange={(ev) => mudarLinha('efetivo', k, 'insumo_id', ev.target.value)}><option value="">Selecione…</option>{opcoes.funcoes.map((f) => <option key={f.id} value={f.id}>{f.descricao}</option>)}</select></Campo>
+          <Campo id={`ef-f-${k}`} rotulo="Função"><SelectCadastro tipo="insumo" inicial={{ tipo: 'Mão de obra' }} validar={serveComoFuncao} onCriado={onNovaFuncao} id={`ef-f-${k}`} className="ipt" disabled={!editavel} value={e.insumo_id} onChange={(ev) => mudarLinha('efetivo', k, 'insumo_id', ev.target.value)}><option value="">Selecione…</option>{opcoes.funcoes.map((f) => <option key={f.id} value={f.id}>{f.descricao}</option>)}</SelectCadastro></Campo>
           <Campo id={`ef-v-${k}`} rotulo="Vínculo"><select id={`ef-v-${k}`} className="ipt" disabled={!editavel} value={e.vinculo} onChange={(ev) => mudarLinha('efetivo', k, 'vinculo', ev.target.value)}>{VINCULOS.map((v) => <option key={v}>{v}</option>)}</select></Campo>
           {e.vinculo === 'Empreiteiro' && <Campo id={`ef-c-${k}`} rotulo="Contrato"><select id={`ef-c-${k}`} className="ipt" disabled={!editavel} value={e.contrato_id ?? ''} onChange={(ev) => mudarLinha('efetivo', k, 'contrato_id', ev.target.value)}><option value="">—</option>{opcoes.contratos.map((c) => <option key={c.id} value={c.id}>{c.rotulo}</option>)}</select></Campo>}
           <Campo id={`ef-p-${k}`} rotulo="Pessoas"><input id={`ef-p-${k}`} className="ipt" type="number" min="0" disabled={!editavel} value={e.quantidade_pessoas} onChange={(ev) => mudarLinha('efetivo', k, 'quantidade_pessoas', ev.target.value)} /></Campo>
