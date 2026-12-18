@@ -41,7 +41,12 @@ export default function Obra({ goto, params }) {
 
   const abas = ABAS
     .filter((a) => (verValores || !a.valores) && (!a.acao || perfilPode(profile.role, a.acao)))
-    .map((a) => ({ ...a, desabilitada: a.entrega > ENTREGA_ATUAL || (nova && a.id !== 'dados') }))
+    .map((a) => {
+      const futura = a.entrega > ENTREGA_ATUAL
+      // Obra nova: as abas existem, mas só abrem depois que a obra é salva.
+      const esperaSalvar = nova && a.id !== 'dados'
+      return { ...a, desabilitada: futura || esperaSalvar, motivo: futura ? 'Em breve' : esperaSalvar ? 'Após salvar' : undefined }
+    })
   const pedida = abas.find((a) => a.id === params?.aba && !a.desabilitada)
   const [aba, setAba] = useState(pedida?.id ?? (nova ? 'dados' : abas.some((a) => a.id === 'planilha') ? 'planilha' : 'dados'))
 

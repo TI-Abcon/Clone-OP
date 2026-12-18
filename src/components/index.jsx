@@ -123,9 +123,9 @@ export function Abas({ abas, ativa, onTrocar }) {
     <div className="abas" role="tablist" ref={ref}>
       {abas.map((a) => (
         <button key={a.id} role="tab" aria-selected={ativa === a.id} disabled={a.desabilitada}
-          onClick={() => onTrocar(a.id)} title={a.desabilitada ? 'Em breve' : undefined}>
+          onClick={() => onTrocar(a.id)} title={a.desabilitada ? (a.motivo ?? 'Em breve') : undefined}>
           {a.rotulo}
-          {a.desabilitada && <span className="em-breve">Em breve</span>}
+          {a.desabilitada && <span className="em-breve">{a.motivo ?? 'Em breve'}</span>}
         </button>
       ))}
     </div>
