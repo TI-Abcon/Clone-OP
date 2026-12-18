@@ -358,12 +358,12 @@ export function useSelecao() {
 /** Botões de alternar (filtro de situação, visão, período). */
 export function Alternador({ opcoes, valor, onTrocar, rotulo }) {
   return (
-    <div className="row-flex" role="group" aria-label={rotulo} style={{ gap: 'var(--s2)' }}>
+    <div className="segmentado" role="group" aria-label={rotulo}>
       {opcoes.map((o) => {
         const id = typeof o === 'string' ? o : o.id
         const txt = typeof o === 'string' ? o : o.rotulo
         const ativo = Array.isArray(valor) ? valor.includes(id) : valor === id
-        return <button key={id} className={`btn btn-sm ${ativo ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={ativo} onClick={() => onTrocar(id)}>{txt}</button>
+        return <button key={id} type="button" aria-pressed={ativo} onClick={() => onTrocar(id)}>{txt}</button>
       })}
     </div>
   )
