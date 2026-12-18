@@ -71,9 +71,12 @@ sintoma; conta errada só aparece no fim do mês.
 
 ## Deploy
 
-GitHub: `TI-Abcon/Clone-OP` (privado), ramo `main`. Vercel ainda não ligada (Etapa 9). O padrão: a
-pessoa diz "sobe pro GitHub", o agente roda `npm run check` e sobe com git (`git add`, `git commit`,
-`git push`); depois da Etapa 9 a Vercel publica sozinha. A pessoa não digita comando. Nunca `push --force`.
+GitHub: `TI-Abcon/Clone-OP`, ramo `main`. No ar em https://clone-op.vercel.app (Vercel, time "Abcon",
+projeto `clone-op`): todo push no `main` publica sozinho. As variáveis `VITE_SUPABASE_URL` e
+`VITE_SUPABASE_PUBLISHABLE_KEY` ficam no painel da Vercel; o endereço do site também está em Supabase →
+Authentication → URL Configuration (sem ele, o e-mail de confirmação manda para o lugar errado).
+O padrão: a pessoa diz "sobe pro GitHub", o agente roda `npm run check` e sobe com git (`git add`,
+`git commit`, `git push`). A pessoa não digita comando. Nunca `push --force`.
 O repositório é a pasta `app/`; os arquivos grandes de referência (bases PMSP em .zip, planilha CCSM,
 aulas) ficam na pasta de cima e **não** vão para o GitHub.
 
